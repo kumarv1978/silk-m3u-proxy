@@ -53,7 +53,8 @@ function initApp() {
   player.addEventListener('error', e => setStatus(`Playback Error (${e.detail.code}): ${e.detail.message}`));
   player.getNetworkingEngine().registerRequestFilter((type, request) => {
     request.uris = request.uris.map(uri => {
-      if (uri.startsWith(PROXY_URL)) return uri;
+      // Do NOT proxy data: or blob: URIs (used by ClearKey license servers)
+      if (uri.startsWith(PROXY_URL) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
       try {
         const u = new URL(uri);
         if (!u.search && activeQueryString) u.search = activeQueryString;
@@ -96,7 +97,7 @@ function parseM3U(text) {
       current.name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Unknown Channel';
     } else if (line.includes('license_key=')) {
       const val = line.split('license_key=')[1].trim();
-      if (val.startsWith('http')) current.licenseUrl = val;
+      if (val.startsWith('http') || val.startsWith('data:')) current.licenseUrl = val;
       else if (val.includes(':')) {
         const [kid, key] = val.split(':');
         current.clearKeys[kid.trim().replace(/-/g, '')] = key.trim().replace(/-/g, '');
@@ -138,7 +139,8 @@ function base64UrlToHex(b64url) {
 async function resolveClearKeys(ch) {
   const keys = { ...ch.clearKeys };
   if (!ch.licenseUrl) return keys;
-  const res = await fetch(PROXY_URL + encodeURIComponent(ch.licenseUrl));
+  const fetchUrl = ch.licenseUrl.startsWith('data:') ? ch.licenseUrl : PROXY_URL + encodeURIComponent(ch.licenseUrl);
+  const res = await fetch(fetchUrl);
   if (!res.ok) throw new Error(`License HTTP ${res.status}`);
   const data = await res.json();
   if (Array.isArray(data.keys)) {
@@ -224,15 +226,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(body)
+        except BrokenPipeError:
+            pass
         except urllib.error.HTTPError as e:
-            self.send_response(e.code)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(e.read())
+            try:
+                self.send_response(e.code)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(e.read())
+            except BrokenPipeError:
+                pass
         except Exception as e:
-            self.send_response(502)
-            self.end_headers()
-            self.wfile.write(str(e).encode("utf-8"))
+            try:
+                self.send_response(502)
+                self.end_headers()
+                self.wfile.write(str(e).encode("utf-8"))
+            except BrokenPipeError:
+                pass
 
 port = int(os.environ.get("PORT", 8080))
 print(f"Player running on port {port}")
