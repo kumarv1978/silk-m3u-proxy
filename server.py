@@ -76,7 +76,8 @@ function initApp() {
       if (document.getElementById('direct-mode')?.checked || uri.includes('/jtvp/') || uri.includes('jiotv')) {
         try {
           const u = new URL(uri);
-          if (!u.search && activeQueryString) u.search = activeQueryString;
+          if (u.search) activeQueryString = u.search;
+          else if (activeQueryString) u.search = activeQueryString;
           return u.href;
         } catch {
           return uri;
@@ -86,7 +87,8 @@ function initApp() {
       // Route all other channels (/sxt/, etc.) through Render proxy
       try {
         const u = new URL(uri);
-        if (!u.search && activeQueryString) u.search = activeQueryString;
+        if (u.search) activeQueryString = u.search;
+        else if (activeQueryString) u.search = activeQueryString;
         return PROXY_URL + encodeURIComponent(u.href);
       } catch {
         return PROXY_URL + encodeURIComponent(uri);
