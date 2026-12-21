@@ -3,6 +3,7 @@ import re
 import http.server
 import urllib.request
 import urllib.parse
+import json
 import http.cookiejar
 
 COOKIE_JAR = http.cookiejar.CookieJar()
@@ -66,7 +67,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <script>
 const M3U_URL = "__M3U_URL__";
 const PROXY_URL = window.location.origin + "/?url=";
-let player, channels = [], activeQueryString = "";
+let player, channels = [], activeQueryString = "", activeHeaders = "";
 
 function initApp() {
   shaka.polyfill.installAll();
@@ -93,9 +94,9 @@ function initApp() {
         const u = new URL(uri);
         if (u.search) activeQueryString = u.search;
         else if (activeQueryString) u.search = activeQueryString;
-        return PROXY_URL + encodeURIComponent(u.href);
+        return PROXY_URL + encodeURIComponent(u.href) + activeHeaders;
       } catch {
-        return PROXY_URL + encodeURIComponent(uri);
+        return PROXY_URL + encodeURIComponent(uri) + activeHeaders;
       }
     });
   });
@@ -248,11 +249,22 @@ function loadFromFile(event) {
 function parseM3U(text) {
   channels = []; const groups = new Set();
   const lines = text.split(/\\r?\\n/);
-  let current = { name: '', clearKeys: {}, licenseUrl: '' };
+  let current = { name: '', clearKeys: {}, licenseUrl: '', headers: {} };
   for (let line of lines) {
     line = line.trim();
     if (!line) continue;
-    if (line.startsWith('#EXTINF:')) {
+    if (line.startsWith('#EXTHTTP:')) {
+      try { Object.assign(current.headers, JSON.parse(line.slice(9).trim())); } catch {}
+    } else if (line.startsWith('#EXTVLCOPT:')) {
+      const kv = line.slice(11), eq = kv.indexOf('=');
+      if (eq !== -1) {
+        const k = kv.slice(0, eq).trim().toLowerCase(), v = kv.slice(eq + 1).trim();
+        if (k === 'http-user-agent') current.headers['User-Agent'] = v;
+        else if (k.startsWith('http-refer')) current.headers['Referer'] = v;
+        else if (k === 'http-origin') current.headers['Origin'] = v;
+        else if (k === 'http-cookie') current.headers['Cookie'] = v;
+      }
+    } else if (line.startsWith('#EXTINF:')) {
       const commaIdx = line.indexOf(',');
       current.name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Unknown Channel';
 const gm = line.match(/group-title="([^"]*)"/i);
@@ -266,9 +278,9 @@ groups.add(current.group);
         current.clearKeys[kid.trim().replace(/-/g, '')] = key.trim().replace(/-/g, '');
       }
     } else if (!line.startsWith('#')) {
-      current.url = line.split('|')[0].trim();
+      const pts = line.split('|'); current.url = pts[0].trim(); if (pts[1]) pts[1].split('&').forEach(p => { const i = p.indexOf('='); if (i !== -1) current.headers[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); });
       channels.push(current);
-      current = { name: '', clearKeys: {}, licenseUrl: '' };
+      current = { name: '', clearKeys: {}, licenseUrl: '', headers: {} };
     }
   }
   const gSel = document.getElementById('group-filter');
@@ -344,6 +356,7 @@ async function playChannel(ch, el) {
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
   try { activeQueryString = new URL(ch.url).search; } catch { activeQueryString = ""; }
+  activeHeaders = Object.keys(ch.headers || {}).length ? '&headers=' + encodeURIComponent(JSON.stringify(ch.headers)) : '';
   player.resetConfiguration();
   try {
     const clearKeys = await resolveClearKeys(ch);
@@ -376,6 +389,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
         target = params.get("url", [None])[0]
+        extra_hdrs = params.get("headers", [None])[0]
 
         if not target:
             self.send_response(200)
@@ -388,9 +402,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             target,
             headers={
                 "User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)",
-                "Accept": "*/*"
-            }
+                "Accept": "*/*"}
         )
+        if extra_hdrs:
+            try:
+                for hk, hv in json.loads(extra_hdrs).items():
+                    req.add_header(hk, hv)
+            except Exception:
+                pass
         try:
             with URL_OPENER.open(req, timeout=15) as resp:
                 body = resp.read()
