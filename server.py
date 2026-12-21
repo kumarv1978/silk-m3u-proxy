@@ -39,6 +39,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
 <select id="video-select" onchange="changeVideo()"><option value="auto" selected>Video: Auto</option><option value="none">No Video</option></select>
 <select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
+<label><input type="checkbox" id="direct-mode" style="width:auto"> Direct Play</label>
 <div id="kbd-help" style="font-size:11px;color:#bbb;background:#181818;padding:6px 8px;border-radius:4px;line-height:1.5;margin-top:4px;border:1px solid #333;">
   <b style="color:#ff9900;">Fire TV Remote:</b>
   <b>&gt;&gt; / &lt;&lt;</b> Next/Prev Ch &bull;
@@ -72,7 +73,7 @@ function initApp() {
       if (uri.startsWith(PROXY_URL) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
 
       // Bypass Render proxy for /jtvp/ manifests & segments so the browser uses your Indian IP directly
-      if (uri.includes('/jtvp/') || uri.includes('jiotv')) {
+      if (document.getElementById('direct-mode')?.checked || uri.includes('/jtvp/') || uri.includes('jiotv')) {
         try {
           const u = new URL(uri);
           if (!u.search && activeQueryString) u.search = activeQueryString;
