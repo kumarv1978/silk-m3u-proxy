@@ -239,7 +239,7 @@ function loadFromFile(event) {
   reader.onload = e => parseM3U(e.target.result);
   reader.readAsText(file);
 }
-function parseM3U(text) {
+function parseM3U(text) { const gSelReset = document.getElementById('group-filter'); if (gSelReset) { gSelReset.innerHTML = '<option value="">All Groups</option>'; gSelReset.value = ''; } const sReset = document.getElementById('search'); if (sReset) sReset.value = '';
   channels = []; const groups = new Set(); document.getElementById('search').value = ''; document.getElementById('group-filter').value = '';
   const lines = text.split(/\\r?\\n/);
   let current = { name: '', clearKeys: {}, licenseUrl: '', headers: {} };
@@ -350,8 +350,7 @@ async function playChannel(ch, el) {
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
   try { activeQueryString = new URL(ch.url).search; } catch { activeQueryString = ""; }
-  activeHeaders = Object.keys(ch.headers || {}).length ? '&headers=' + encodeURIComponent(JSON.stringify(ch.headers)) : '';
-  player.resetConfiguration();
+  activeHeaders = Object.keys(ch.headers || {}).length ? '&headers=' + encodeURIComponent(JSON.stringify(ch.headers)) : ''; player.resetConfiguration();
   try {
     const clearKeys = await resolveClearKeys(ch);
     if (Object.keys(clearKeys).length > 0) player.configure({ drm: { clearKeys } });
@@ -395,7 +394,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             target,
             headers={
                 "User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)",
-                "Accept": "*/*"}
+                "Accept": "*/*"
+            }
         )
         if extra_hdrs:
             try:
