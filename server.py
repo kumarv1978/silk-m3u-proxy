@@ -3,6 +3,10 @@ import re
 import http.server
 import urllib.request
 import urllib.parse
+import http.cookiejar
+
+COOKIE_JAR = http.cookiejar.CookieJar()
+URL_OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(COOKIE_JAR))
 
 M3U_URL = "https://8088y.dpdns.org/testing.m3u"
 
@@ -388,7 +392,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             }
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with URL_OPENER.open(req, timeout=15) as resp:
                 body = resp.read()
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
