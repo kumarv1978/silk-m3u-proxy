@@ -53,8 +53,20 @@ function initApp() {
   player.addEventListener('error', e => setStatus(`Playback Error (${e.detail.code}): ${e.detail.message}`));
   player.getNetworkingEngine().registerRequestFilter((type, request) => {
     request.uris = request.uris.map(uri => {
-      // Do NOT proxy data: or blob: URIs (used by ClearKey license servers)
       if (uri.startsWith(PROXY_URL) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
+
+      // Bypass Render proxy for /jtvp/ manifests & segments so the browser uses your Indian IP directly
+      if (uri.includes('/jtvp/') || uri.includes('jiotv')) {
+        try {
+          const u = new URL(uri);
+          if (!u.search && activeQueryString) u.search = activeQueryString;
+          return u.href;
+        } catch {
+          return uri;
+        }
+      }
+
+      // Route all other channels (/sxt/, etc.) through Render proxy
       try {
         const u = new URL(uri);
         if (!u.search && activeQueryString) u.search = activeQueryString;
