@@ -37,7 +37,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <input type="file" id="m3u-file" accept=".m3u,.m3u8" onchange="loadFromFile(event)">
     <input type="text" id="search" placeholder="Filter channels..." oninput="filterChannels()">
 <select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
-<select id="video-select" onchange="changeVideo()"><option value="none" selected>No Video</option><option value="auto">Video: Auto</option></select>
+<select id="video-select" onchange="changeVideo()"><option value="auto" selected>Video: Auto</option><option value="none">No Video</option></select>
 <select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
 <div id="kbd-help" style="font-size:11px;color:#bbb;background:#181818;padding:6px 8px;border-radius:4px;line-height:1.5;margin-top:4px;border:1px solid #333;">
   <b style="color:#ff9900;">Fire TV Remote:</b>
@@ -94,7 +94,6 @@ function initApp() {
   });
   const videoEl = document.getElementById('video');
 videoEl.volume = 0.2;
-videoEl.style.visibility = 'hidden';
 
 document.getElementById('channel-list').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); }
@@ -206,10 +205,10 @@ document.addEventListener('keydown', e => {
 
 player.addEventListener('trackschanged', () => {
   const vSel = document.getElementById('video-select');
-  const prevV = vSel.value || 'none';
-  vSel.innerHTML = '<option value="none">No Video</option><option value="auto">Video: Auto</option>';
+  const prevV = vSel.value || 'auto';
+  vSel.innerHTML = '<option value="auto">Video: Auto</option><option value="none">No Video</option>';
   player.getVariantTracks().filter(t => t.height).forEach(t => vSel.add(new Option(`${t.height}p (${Math.round(t.bandwidth/1000)} kbps)`, t.id)));
-  vSel.value = [...vSel.options].some(o => o.value === prevV) ? prevV : 'none';
+  vSel.value = [...vSel.options].some(o => o.value === prevV) ? prevV : 'auto';
   changeVideo();
 
   const aSel = document.getElementById('audio-select');
