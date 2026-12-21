@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import http.server
@@ -87,9 +86,9 @@ function initApp() {
       try {
         const u = new URL(uri);
         if (!u.search && activeQueryString) u.search = activeQueryString;
-        return PROXY_URL + encodeURIComponent(u.href) + activeHeaders;
+        return PROXY_URL + encodeURIComponent(u.href);
       } catch {
-        return PROXY_URL + encodeURIComponent(uri) + activeHeaders;
+        return PROXY_URL + encodeURIComponent(uri);
       }
     });
   });
@@ -239,26 +238,14 @@ function loadFromFile(event) {
   reader.onload = e => parseM3U(e.target.result);
   reader.readAsText(file);
 }
-function parseM3U(text) { const gSelReset = document.getElementById('group-filter'); if (gSelReset) { gSelReset.innerHTML = '<option value="">All Groups</option>'; gSelReset.value = ''; } const sReset = document.getElementById('search'); if (sReset) sReset.value = '';
-  channels = []; const groups = new Set(); document.getElementById('search').value = ''; document.getElementById('group-filter').value = '';
+function parseM3U(text) {
+  channels = []; const groups = new Set();
   const lines = text.split(/\\r?\\n/);
-  let current = { name: '', clearKeys: {}, licenseUrl: '', headers: {} };
+  let current = { name: '', clearKeys: {}, licenseUrl: '' };
   for (let line of lines) {
     line = line.trim();
     if (!line) continue;
-    if (line.startsWith('#EXTHTTP:')) {
-      try { Object.assign(current.headers, JSON.parse(line.slice(9).trim())); } catch {}
-    } else if (line.startsWith('#EXTVLCOPT:') || line.startsWith('#KODIPROP:')) {
-      const kv = line.slice(line.indexOf(':') + 1);
-      const eq = kv.indexOf('=');
-      if (eq !== -1) {
-        const k = kv.slice(0, eq).trim().toLowerCase(), v = kv.slice(eq + 1).trim();
-        if (k === 'http-user-agent') current.headers['User-Agent'] = v;
-        else if (k === 'http-referrer') current.headers['Referer'] = v;
-        else if (k === 'http-origin') current.headers['Origin'] = v;
-        else if (k === 'http-cookie') current.headers['Cookie'] = v;
-      }
-    } else if (line.startsWith('#EXTINF:')) {
+    if (line.startsWith('#EXTINF:')) {
       const commaIdx = line.indexOf(',');
       current.name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Unknown Channel';
 const gm = line.match(/group-title="([^"]*)"/i);
@@ -272,7 +259,7 @@ groups.add(current.group);
         current.clearKeys[kid.trim().replace(/-/g, '')] = key.trim().replace(/-/g, '');
       }
     } else if (!line.startsWith('#')) {
-      const parts = line.split('|'); current.url = parts[0].trim(); if (parts[1]) parts[1].split('&').forEach(x => { const [k, ...v] = x.split('='); if (k && v.length) current.headers[k.trim()] = decodeURIComponent(v.join('=').trim()); });
+      current.url = line.split('|')[0].trim();
       channels.push(current);
       current = { name: '', clearKeys: {}, licenseUrl: '' };
     }
@@ -350,7 +337,7 @@ async function playChannel(ch, el) {
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
   try { activeQueryString = new URL(ch.url).search; } catch { activeQueryString = ""; }
-  activeHeaders = Object.keys(ch.headers || {}).length ? '&headers=' + encodeURIComponent(JSON.stringify(ch.headers)) : ''; player.resetConfiguration();
+  player.resetConfiguration();
   try {
     const clearKeys = await resolveClearKeys(ch);
     if (Object.keys(clearKeys).length > 0) player.configure({ drm: { clearKeys } });
@@ -397,12 +384,6 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 "Accept": "*/*"
             }
         )
-        if extra_hdrs:
-            try:
-                for hk, hv in json.loads(extra_hdrs).items():
-                    req.add_header(hk, hv)
-            except Exception:
-                pass
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 body = resp.read()
