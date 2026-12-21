@@ -159,7 +159,26 @@ function renderChannels(list) {
 }
 function filterChannels() {
   const q = document.getElementById('search').value.toLowerCase();
-  renderChannels(channels.filter(c => c.name.toLowerCase().includes(q)));
+  const g = document.getElementById('group-filter').value;
+  renderChannels(channels.filter(c => (!g || c.group === g) && c.name.toLowerCase().includes(q)));
+}
+function changeVideo() {
+  const v = document.getElementById('video-select').value;
+  document.getElementById('video').style.visibility = v === 'none' ? 'hidden' : 'visible';
+  player.configure({ abr: { enabled: v === 'auto' } });
+  const list = player.getVariantTracks();
+  if (v === 'none') {
+    const low = list.find(t => !t.height) || list.sort((a, b) => a.bandwidth - b.bandwidth)[0];
+    if (low) player.selectVariantTrack(low, true);
+  } else if (v !== 'auto') {
+    const m = list.find(t => String(t.id) === v);
+    if (m) player.selectVariantTrack(m, true);
+  }
+}
+function changeAudio() {
+  const a = document.getElementById('audio-select').value;
+  document.getElementById('video').muted = (a === 'none');
+  if (a !== 'none' && a !== 'auto') player.selectAudioLanguage(a);
 }
 function base64UrlToHex(b64url) {
   const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
