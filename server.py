@@ -1,4 +1,5 @@
 import os
+import re
 import http.server
 import urllib.request
 import urllib.parse
@@ -16,7 +17,7 @@ HTML_PAGE = """<!DOCTYPE html>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
   #controls { padding: 12px; background: #222; border-bottom: 1px solid #333; }
-  input, select, button { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 6px; background: #333; color: #fff; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
+  input, button { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 6px; background: #333; color: #fff; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
   button { background: #0078d4; border: none; font-weight: bold; cursor: pointer; }
   button:focus, input:focus, .channel:focus { outline: 3px solid #ff9900; background: #2c2c2c; }
   #channel-list { flex: 1; overflow-y: auto; }
@@ -35,9 +36,6 @@ HTML_PAGE = """<!DOCTYPE html>
     <button onclick="loadFromUrl()">Reload M3U URL</button>
     <input type="file" id="m3u-file" accept=".m3u,.m3u8" onchange="loadFromFile(event)">
     <input type="text" id="search" placeholder="Filter channels..." oninput="filterChannels()">
-<select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
-<select id="video-select" onchange="changeVideo()"><option value="auto">Video: Auto</option><option value="none">No Video</option></select>
-<select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
   </div>
   <div id="channel-list"></div>
 </div>
@@ -79,19 +77,7 @@ function initApp() {
       }
     });
   });
-  document.getElementById('channel-list').addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); }
-  if (e.key === 'ArrowUp') { e.preventDefault(); e.target.previousElementSibling?.focus(); }
-});
-player.addEventListener('trackschanged', () => {
-  const vSel = document.getElementById('video-select');
-  vSel.innerHTML = '<option value="auto">Video: Auto</option><option value="none">No Video</option>';
-  player.getVariantTracks().filter(t => t.height).forEach(t => vSel.add(new Option(`${t.height}p (${Math.round(t.bandwidth/1000)} kbps)`, t.id)));
-  const aSel = document.getElementById('audio-select');
-  aSel.innerHTML = '<option value="auto">Audio: Auto</option><option value="none">No Audio</option>';
-  player.getAudioLanguages().forEach(l => aSel.add(new Option(`Audio: ${l}`, l)));
-});
-document.getElementById('m3u-url').value = M3U_URL;
+  document.getElementById('m3u-url').value = M3U_URL;
   if (M3U_URL) loadFromUrl();
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
@@ -113,7 +99,7 @@ function loadFromFile(event) {
   reader.readAsText(file);
 }
 function parseM3U(text) {
-  channels = []; const groups = new Set();
+  channels = [];
   const lines = text.split(/\\r?\\n/);
   let current = { name: '', clearKeys: {}, licenseUrl: '' };
   for (let line of lines) {
@@ -122,9 +108,6 @@ function parseM3U(text) {
     if (line.startsWith('#EXTINF:')) {
       const commaIdx = line.indexOf(',');
       current.name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Unknown Channel';
-const gm = line.match(/group-title="([^"]*)"/i);
-current.group = gm && gm[1].trim() ? gm[1].trim() : 'Uncategorized';
-groups.add(current.group);
     } else if (line.includes('license_key=')) {
       const val = line.split('license_key=')[1].trim();
       if (val.startsWith('http') || val.startsWith('data:')) current.licenseUrl = val;
@@ -138,10 +121,7 @@ groups.add(current.group);
       current = { name: '', clearKeys: {}, licenseUrl: '' };
     }
   }
-  const gSel = document.getElementById('group-filter');
-gSel.innerHTML = '<option value="">All Groups</option>';
-[...groups].sort().forEach(g => gSel.add(new Option(g, g)));
-filterChannels();
+  renderChannels(channels);
   setStatus(`Loaded ${channels.length} channels. Select a channel to play.`);
 }
 function renderChannels(list) {
@@ -159,26 +139,7 @@ function renderChannels(list) {
 }
 function filterChannels() {
   const q = document.getElementById('search').value.toLowerCase();
-  const g = document.getElementById('group-filter').value;
-  renderChannels(channels.filter(c => (!g || c.group === g) && c.name.toLowerCase().includes(q)));
-}
-function changeVideo() {
-  const v = document.getElementById('video-select').value;
-  document.getElementById('video').style.visibility = v === 'none' ? 'hidden' : 'visible';
-  player.configure({ abr: { enabled: v === 'auto' } });
-  const list = player.getVariantTracks();
-  if (v === 'none') {
-    const low = list.find(t => !t.height) || list.sort((a, b) => a.bandwidth - b.bandwidth)[0];
-    if (low) player.selectVariantTrack(low, true);
-  } else if (v !== 'auto') {
-    const m = list.find(t => String(t.id) === v);
-    if (m) player.selectVariantTrack(m, true);
-  }
-}
-function changeAudio() {
-  const a = document.getElementById('audio-select').value;
-  document.getElementById('video').muted = (a === 'none');
-  if (a !== 'none' && a !== 'auto') player.selectAudioLanguage(a);
+  renderChannels(channels.filter(c => c.name.toLowerCase().includes(q)));
 }
 function base64UrlToHex(b64url) {
   const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
@@ -264,6 +225,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
                 base_dir = final_url.rsplit("/", 1)[0] + "/"
+
+                if ".m3u8" in final_url or "mpegurl" in ctype.lower():
+                    text = body.decode("utf-8", errors="replace")
+                    rewritten = []
+                    for line in text.splitlines():
+                        s = line.strip()
+                        if not s:
+                            rewritten.append(line)
+                        elif s.startswith("#"):
+                            rewritten.append(re.sub(
+                                r'URI="([^"]+)"',
+                                lambda m: f'URI="{urllib.parse.urljoin(final_url, m.group(1))}"',
+                                line
+                            ))
+                        else:
+                            rewritten.append(urllib.parse.urljoin(final_url, s))
+                    body = "\n".join(rewritten).encode("utf-8")
 
                 if ".mpd" in final_url or "dash+xml" in ctype:
                     text = body.decode("utf-8", errors="replace")
