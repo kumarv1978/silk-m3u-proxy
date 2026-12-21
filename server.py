@@ -40,19 +40,23 @@ HTML_PAGE = """<!DOCTYPE html>
 <select id="video-select" onchange="changeVideo()"><option value="none" selected>No Video</option><option value="auto">Video: Auto</option></select>
 <select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
 <div id="kbd-help" style="font-size:11px;color:#bbb;background:#181818;padding:6px 8px;border-radius:4px;line-height:1.5;margin-top:4px;border:1px solid #333;">
-  <b style="color:#fff;">Shortcuts:</b>
-  <b>N / P</b> Next/Prev Ch &bull;
-  <b>V</b> Video On/Off &bull;
-  <b>+ / -</b> Vol &bull;
+  <b style="color:#ff9900;">Fire TV Remote:</b>
+  <b>&gt;&gt; / &lt;&lt;</b> Next/Prev Ch &bull;
+  <b>Play/Pause</b> Video On/Off &bull;
+  <b>D-Pad</b> Navigate &bull;
+  <b>D-Pad Right</b> Player Focus<br>
+  <b style="color:#fff;">Keyboard:</b>
+  <b>N / P</b> Ch &bull;
+  <b>V</b> Video &bull;
   <b>M</b> Mute &bull;
-  <b>&larr; / &rarr;</b> Seek 10s
+  <b>+ / -</b> Vol
 </div>
   </div>
   <div id="channel-list"></div>
 </div>
 <div id="player-wrap">
   <div id="status">Initializing player...</div>
-  <video id="video" controls autoplay></video>
+  <video id="video" controls autoplay tabindex="0"></video>
 </div>
 <script>
 const M3U_URL = "__M3U_URL__";
@@ -106,43 +110,97 @@ function stepChannel(delta) {
   items[nextIdx].scrollIntoView({ block: 'nearest' });
 }
 
-document.addEventListener('keydown', e => {
-  const tag = document.activeElement.tagName;
-  const inList = document.activeElement.classList.contains('channel');
-  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+function toggleVideoMode(cycleRes = false) {
+  const vSel = document.getElementById('video-select');
+  if (cycleRes && vSel.options.length > 1) {
+    vSel.selectedIndex = (vSel.selectedIndex + 1) % vSel.options.length;
+  } else {
+    vSel.value = vSel.value === 'none' ? 'auto' : 'none';
+  }
+  changeVideo();
+  setStatus('Video: ' + vSel.options[vSel.selectedIndex].text);
+}
 
-  if (e.key === 'n' || e.key === 'N' || e.key === 'PageDown') {
+function toggleAudioMode() {
+  const aSel = document.getElementById('audio-select');
+  aSel.value = aSel.value === 'none' ? 'auto' : 'none';
+  changeAudio();
+  setStatus('Audio: ' + aSel.options[aSel.selectedIndex].text);
+}
+
+document.addEventListener('keydown', e => {
+  const active = document.activeElement;
+  const tag = active ? active.tagName : '';
+  const inList = active && active.classList.contains('channel');
+  const onVideo = active && active.id === 'video';
+  const k = e.key;
+  const kc = e.keyCode || e.which;
+
+  // Fire TV Remote Media Keys (work anywhere, even when a dropdown or channel is focused)
+  if (k === 'MediaFastForward' || k === 'MediaTrackNext' || kc === 228 || kc === 87) {
     e.preventDefault();
     stepChannel(1);
-  } else if (e.key === 'p' || e.key === 'P' || e.key === 'PageUp') {
+    return;
+  }
+  if (k === 'MediaRewind' || k === 'MediaTrackPrevious' || kc === 227 || kc === 88) {
     e.preventDefault();
     stepChannel(-1);
-  } else if (e.key === 'v' || e.key === 'V') {
-    const vSel = document.getElementById('video-select');
-    if (e.shiftKey && vSel.options.length > 1) {
-      vSel.selectedIndex = (vSel.selectedIndex + 1) % vSel.options.length;
-    } else {
-      vSel.value = vSel.value === 'none' ? 'auto' : 'none';
-    }
-    changeVideo();
-    setStatus('Video: ' + vSel.options[vSel.selectedIndex].text);
-  } else if (e.key === 'm' || e.key === 'M') {
-    const aSel = document.getElementById('audio-select');
-    aSel.value = aSel.value === 'none' ? 'auto' : 'none';
-    changeAudio();
-    setStatus('Audio: ' + aSel.options[aSel.selectedIndex].text);
-  } else if (e.key === '+' || e.key === '=' || (!inList && e.key === 'ArrowUp')) {
+    return;
+  }
+  if (k === 'MediaPlayPause' || kc === 179) {
+    e.preventDefault();
+    toggleVideoMode(false);
+    return;
+  }
+  if (k === 'ContextMenu' || kc === 82) {
+    e.preventDefault();
+    toggleAudioMode();
+    return;
+  }
+
+  // Allow normal typing inside text inputs and normal dropdown selection
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+
+  // D-Pad Right from sidebar moves focus to video player; D-Pad Left on video returns to active channel
+  if (k === 'ArrowRight' && !onVideo) {
+    e.preventDefault();
+    videoEl.focus();
+    setStatus('Player focused (Left: Back to list, Enter: Video On/Off)');
+    return;
+  }
+  if (k === 'ArrowLeft' && onVideo) {
+    e.preventDefault();
+    const target = document.querySelector('#channel-list .active') || document.querySelector('#channel-list .channel');
+    if (target) target.focus();
+    return;
+  }
+  if ((k === 'Enter' || k === ' ') && onVideo) {
+    e.preventDefault();
+    toggleVideoMode(false);
+    return;
+  }
+
+  // Standard Keyboard Shortcuts
+  if (k === 'n' || k === 'N' || k === 'PageDown') {
+    e.preventDefault();
+    stepChannel(1);
+  } else if (k === 'p' || k === 'P' || k === 'PageUp') {
+    e.preventDefault();
+    stepChannel(-1);
+  } else if (k === 'v' || k === 'V') {
+    toggleVideoMode(e.shiftKey);
+  } else if (k === 'm' || k === 'M') {
+    toggleAudioMode();
+  } else if (k === '+' || k === '=' || (!inList && !onVideo && k === 'ArrowUp')) {
     e.preventDefault();
     videoEl.volume = Math.min(1, +(videoEl.volume + 0.05).toFixed(2));
     setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
-  } else if (e.key === '-' || e.key === '_' || (!inList && e.key === 'ArrowDown')) {
+  } else if (k === '-' || k === '_' || (!inList && !onVideo && k === 'ArrowDown')) {
     e.preventDefault();
     videoEl.volume = Math.max(0, +(videoEl.volume - 0.05).toFixed(2));
     setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
-  } else if (e.key === 'ArrowRight') {
+  } else if (k === 'ArrowRight' && onVideo) {
     videoEl.currentTime += 10;
-  } else if (e.key === 'ArrowLeft') {
-    videoEl.currentTime = Math.max(0, videoEl.currentTime - 10);
   }
 });
 
