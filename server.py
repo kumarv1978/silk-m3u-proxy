@@ -16,7 +16,7 @@ HTML_PAGE = """<!DOCTYPE html>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
   #controls { padding: 12px; background: #222; border-bottom: 1px solid #333; }
-  input, button { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 6px; background: #333; color: #fff; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
+  input, select, button { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 6px; background: #333; color: #fff; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
   button { background: #0078d4; border: none; font-weight: bold; cursor: pointer; }
   button:focus, input:focus, .channel:focus { outline: 3px solid #ff9900; background: #2c2c2c; }
   #channel-list { flex: 1; overflow-y: auto; }
@@ -35,6 +35,9 @@ HTML_PAGE = """<!DOCTYPE html>
     <button onclick="loadFromUrl()">Reload M3U URL</button>
     <input type="file" id="m3u-file" accept=".m3u,.m3u8" onchange="loadFromFile(event)">
     <input type="text" id="search" placeholder="Filter channels..." oninput="filterChannels()">
+<select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
+<select id="video-select" onchange="changeVideo()"><option value="auto">Video: Auto</option><option value="none">No Video</option></select>
+<select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
   </div>
   <div id="channel-list"></div>
 </div>
@@ -76,7 +79,19 @@ function initApp() {
       }
     });
   });
-  document.getElementById('m3u-url').value = M3U_URL;
+  document.getElementById('channel-list').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); e.target.previousElementSibling?.focus(); }
+});
+player.addEventListener('trackschanged', () => {
+  const vSel = document.getElementById('video-select');
+  vSel.innerHTML = '<option value="auto">Video: Auto</option><option value="none">No Video</option>';
+  player.getVariantTracks().filter(t => t.height).forEach(t => vSel.add(new Option(`${t.height}p (${Math.round(t.bandwidth/1000)} kbps)`, t.id)));
+  const aSel = document.getElementById('audio-select');
+  aSel.innerHTML = '<option value="auto">Audio: Auto</option><option value="none">No Audio</option>';
+  player.getAudioLanguages().forEach(l => aSel.add(new Option(`Audio: ${l}`, l)));
+});
+document.getElementById('m3u-url').value = M3U_URL;
   if (M3U_URL) loadFromUrl();
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
@@ -98,7 +113,7 @@ function loadFromFile(event) {
   reader.readAsText(file);
 }
 function parseM3U(text) {
-  channels = [];
+  channels = []; const groups = new Set();
   const lines = text.split(/\\r?\\n/);
   let current = { name: '', clearKeys: {}, licenseUrl: '' };
   for (let line of lines) {
@@ -107,6 +122,9 @@ function parseM3U(text) {
     if (line.startsWith('#EXTINF:')) {
       const commaIdx = line.indexOf(',');
       current.name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Unknown Channel';
+const gm = line.match(/group-title="([^"]*)"/i);
+current.group = gm && gm[1].trim() ? gm[1].trim() : 'Uncategorized';
+groups.add(current.group);
     } else if (line.includes('license_key=')) {
       const val = line.split('license_key=')[1].trim();
       if (val.startsWith('http') || val.startsWith('data:')) current.licenseUrl = val;
@@ -120,7 +138,10 @@ function parseM3U(text) {
       current = { name: '', clearKeys: {}, licenseUrl: '' };
     }
   }
-  renderChannels(channels);
+  const gSel = document.getElementById('group-filter');
+gSel.innerHTML = '<option value="">All Groups</option>';
+[...groups].sort().forEach(g => gSel.add(new Option(g, g)));
+filterChannels();
   setStatus(`Loaded ${channels.length} channels. Select a channel to play.`);
 }
 function renderChannels(list) {
