@@ -39,6 +39,14 @@ HTML_PAGE = """<!DOCTYPE html>
 <select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
 <select id="video-select" onchange="changeVideo()"><option value="none" selected>No Video</option><option value="auto">Video: Auto</option></select>
 <select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
+<div id="kbd-help" style="font-size:11px;color:#bbb;background:#181818;padding:6px 8px;border-radius:4px;line-height:1.5;margin-top:4px;border:1px solid #333;">
+  <b style="color:#fff;">Shortcuts:</b>
+  <b>N / P</b> Next/Prev Ch &bull;
+  <b>V</b> Video On/Off &bull;
+  <b>+ / -</b> Vol &bull;
+  <b>M</b> Mute &bull;
+  <b>&larr; / &rarr;</b> Seek 10s
+</div>
   </div>
   <div id="channel-list"></div>
 </div>
@@ -89,26 +97,52 @@ document.getElementById('channel-list').addEventListener('keydown', e => {
   if (e.key === 'ArrowUp') { e.preventDefault(); e.target.previousElementSibling?.focus(); }
 });
 
+function stepChannel(delta) {
+  const items = [...document.querySelectorAll('#channel-list .channel')];
+  if (!items.length) return;
+  const activeIdx = items.findIndex(el => el.classList.contains('active'));
+  const nextIdx = activeIdx === -1 ? 0 : (activeIdx + delta + items.length) % items.length;
+  items[nextIdx].click();
+  items[nextIdx].scrollIntoView({ block: 'nearest' });
+}
+
 document.addEventListener('keydown', e => {
-  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-  if (e.key === 'm' || e.key === 'M') {
+  const tag = document.activeElement.tagName;
+  const inList = document.activeElement.classList.contains('channel');
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+
+  if (e.key === 'n' || e.key === 'N' || e.key === 'PageDown') {
+    e.preventDefault();
+    stepChannel(1);
+  } else if (e.key === 'p' || e.key === 'P' || e.key === 'PageUp') {
+    e.preventDefault();
+    stepChannel(-1);
+  } else if (e.key === 'v' || e.key === 'V') {
+    const vSel = document.getElementById('video-select');
+    if (e.shiftKey && vSel.options.length > 1) {
+      vSel.selectedIndex = (vSel.selectedIndex + 1) % vSel.options.length;
+    } else {
+      vSel.value = vSel.value === 'none' ? 'auto' : 'none';
+    }
+    changeVideo();
+    setStatus('Video: ' + vSel.options[vSel.selectedIndex].text);
+  } else if (e.key === 'm' || e.key === 'M') {
     const aSel = document.getElementById('audio-select');
     aSel.value = aSel.value === 'none' ? 'auto' : 'none';
     changeAudio();
-  } else if (e.key === 'v' || e.key === 'V') {
-    const vSel = document.getElementById('video-select');
-    vSel.value = vSel.value === 'none' ? 'auto' : 'none';
-    changeVideo();
+    setStatus('Audio: ' + aSel.options[aSel.selectedIndex].text);
+  } else if (e.key === '+' || e.key === '=' || (!inList && e.key === 'ArrowUp')) {
+    e.preventDefault();
+    videoEl.volume = Math.min(1, +(videoEl.volume + 0.05).toFixed(2));
+    setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
+  } else if (e.key === '-' || e.key === '_' || (!inList && e.key === 'ArrowDown')) {
+    e.preventDefault();
+    videoEl.volume = Math.max(0, +(videoEl.volume - 0.05).toFixed(2));
+    setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
   } else if (e.key === 'ArrowRight') {
     videoEl.currentTime += 10;
   } else if (e.key === 'ArrowLeft') {
     videoEl.currentTime = Math.max(0, videoEl.currentTime - 10);
-  } else if (e.key === '+' || e.key === '=') {
-    videoEl.volume = Math.min(1, +(videoEl.volume + 0.05).toFixed(2));
-    setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
-  } else if (e.key === '-' || e.key === '_') {
-    videoEl.volume = Math.max(0, +(videoEl.volume - 0.05).toFixed(2));
-    setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
   }
 });
 
