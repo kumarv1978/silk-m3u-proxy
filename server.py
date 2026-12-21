@@ -17,7 +17,7 @@ HTML_PAGE = """<!DOCTYPE html>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
   #controls { padding: 12px; background: #222; border-bottom: 1px solid #333; }
-  input, button { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 6px; background: #333; color: #fff; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
+  input, select, button { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 6px; background: #333; color: #fff; border: 1px solid #444; border-radius: 4px; font-size: 14px; }
   button { background: #0078d4; border: none; font-weight: bold; cursor: pointer; }
   button:focus, input:focus, .channel:focus { outline: 3px solid #ff9900; background: #2c2c2c; }
   #channel-list { flex: 1; overflow-y: auto; }
@@ -36,6 +36,9 @@ HTML_PAGE = """<!DOCTYPE html>
     <button onclick="loadFromUrl()">Reload M3U URL</button>
     <input type="file" id="m3u-file" accept=".m3u,.m3u8" onchange="loadFromFile(event)">
     <input type="text" id="search" placeholder="Filter channels..." oninput="filterChannels()">
+<select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
+<select id="video-select" onchange="changeVideo()"><option value="none" selected>No Video</option><option value="auto">Video: Auto</option></select>
+<select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
   </div>
   <div id="channel-list"></div>
 </div>
@@ -77,7 +80,53 @@ function initApp() {
       }
     });
   });
-  document.getElementById('m3u-url').value = M3U_URL;
+  const videoEl = document.getElementById('video');
+videoEl.volume = 0.2;
+videoEl.style.visibility = 'hidden';
+
+document.getElementById('channel-list').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); e.target.previousElementSibling?.focus(); }
+});
+
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'm' || e.key === 'M') {
+    const aSel = document.getElementById('audio-select');
+    aSel.value = aSel.value === 'none' ? 'auto' : 'none';
+    changeAudio();
+  } else if (e.key === 'v' || e.key === 'V') {
+    const vSel = document.getElementById('video-select');
+    vSel.value = vSel.value === 'none' ? 'auto' : 'none';
+    changeVideo();
+  } else if (e.key === 'ArrowRight') {
+    videoEl.currentTime += 10;
+  } else if (e.key === 'ArrowLeft') {
+    videoEl.currentTime = Math.max(0, videoEl.currentTime - 10);
+  } else if (e.key === '+' || e.key === '=') {
+    videoEl.volume = Math.min(1, +(videoEl.volume + 0.05).toFixed(2));
+    setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
+  } else if (e.key === '-' || e.key === '_') {
+    videoEl.volume = Math.max(0, +(videoEl.volume - 0.05).toFixed(2));
+    setStatus(`Volume: ${Math.round(videoEl.volume * 100)}%`);
+  }
+});
+
+player.addEventListener('trackschanged', () => {
+  const vSel = document.getElementById('video-select');
+  const prevV = vSel.value || 'none';
+  vSel.innerHTML = '<option value="none">No Video</option><option value="auto">Video: Auto</option>';
+  player.getVariantTracks().filter(t => t.height).forEach(t => vSel.add(new Option(`${t.height}p (${Math.round(t.bandwidth/1000)} kbps)`, t.id)));
+  vSel.value = [...vSel.options].some(o => o.value === prevV) ? prevV : 'none';
+  changeVideo();
+
+  const aSel = document.getElementById('audio-select');
+  const prevA = aSel.value || 'auto';
+  aSel.innerHTML = '<option value="auto">Audio: Auto</option><option value="none">No Audio</option>';
+  player.getAudioLanguages().forEach(l => aSel.add(new Option(`Audio: ${l}`, l)));
+  aSel.value = [...aSel.options].some(o => o.value === prevA) ? prevA : 'auto';
+});
+document.getElementById('m3u-url').value = M3U_URL;
   if (M3U_URL) loadFromUrl();
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
@@ -99,7 +148,7 @@ function loadFromFile(event) {
   reader.readAsText(file);
 }
 function parseM3U(text) {
-  channels = [];
+  channels = []; const groups = new Set();
   const lines = text.split(/\\r?\\n/);
   let current = { name: '', clearKeys: {}, licenseUrl: '' };
   for (let line of lines) {
@@ -108,6 +157,9 @@ function parseM3U(text) {
     if (line.startsWith('#EXTINF:')) {
       const commaIdx = line.indexOf(',');
       current.name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Unknown Channel';
+const gm = line.match(/group-title="([^"]*)"/i);
+current.group = gm && gm[1].trim() ? gm[1].trim() : 'Uncategorized';
+groups.add(current.group);
     } else if (line.includes('license_key=')) {
       const val = line.split('license_key=')[1].trim();
       if (val.startsWith('http') || val.startsWith('data:')) current.licenseUrl = val;
@@ -121,7 +173,10 @@ function parseM3U(text) {
       current = { name: '', clearKeys: {}, licenseUrl: '' };
     }
   }
-  renderChannels(channels);
+  const gSel = document.getElementById('group-filter');
+gSel.innerHTML = '<option value="">All Groups</option>';
+[...groups].sort().forEach(g => gSel.add(new Option(g, g)));
+filterChannels();
   setStatus(`Loaded ${channels.length} channels. Select a channel to play.`);
 }
 function renderChannels(list) {
@@ -139,7 +194,26 @@ function renderChannels(list) {
 }
 function filterChannels() {
   const q = document.getElementById('search').value.toLowerCase();
-  renderChannels(channels.filter(c => c.name.toLowerCase().includes(q)));
+  const g = document.getElementById('group-filter').value;
+  renderChannels(channels.filter(c => (!g || c.group === g) && c.name.toLowerCase().includes(q)));
+}
+function changeVideo() {
+  const v = document.getElementById('video-select').value;
+  document.getElementById('video').style.visibility = v === 'none' ? 'hidden' : 'visible';
+  player.configure({ abr: { enabled: v === 'auto' } });
+  const list = player.getVariantTracks();
+  if (v === 'none') {
+    const low = list.find(t => !t.height) || list.sort((a, b) => a.bandwidth - b.bandwidth)[0];
+    if (low) player.selectVariantTrack(low, true);
+  } else if (v !== 'auto') {
+    const m = list.find(t => String(t.id) === v);
+    if (m) player.selectVariantTrack(m, true);
+  }
+}
+function changeAudio() {
+  const a = document.getElementById('audio-select').value;
+  document.getElementById('video').muted = (a === 'none');
+  if (a !== 'none' && a !== 'auto') player.selectAudioLanguage(a);
 }
 function base64UrlToHex(b64url) {
   const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
