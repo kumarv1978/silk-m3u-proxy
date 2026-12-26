@@ -491,12 +491,6 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(HTML_PAGE.encode("utf-8"))
             return
 
-        if parsed.path.startswith("/stalker_play") and target:
-            self.send_response(302)
-            self.send_header("Location", target)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            return
         is_stalker = self.path.startswith("/stalker_play")
         req_hdrs = {"User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)", "Accept": "*/*"}
         if is_stalker and PORTAL.split("/")[2] in target:
@@ -511,7 +505,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 pass
         try:
-            with URL_OPENER.open(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=15) as resp:
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 if parsed.path.startswith("/stalker_play") and ".m3u8" not in resp.geturl().lower() and "mpegurl" not in ctype.lower():
                     self.send_response(resp.status)
