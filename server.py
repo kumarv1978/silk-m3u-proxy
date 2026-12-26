@@ -457,23 +457,12 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         target = params.get("url", [None])[0]
         extra_hdrs = params.get("headers", [None])[0]
         if parsed.path == "/stalker.m3u" and PORTAL:
-            raw_g = stalker_req(
-                {"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"}
-            )
+            raw_g = stalker_req({"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"})
             g_list = raw_g if isinstance(raw_g, list) else raw_g.get("data", [])
-            gmap = {
-                str(g.get("id")): g.get("title", "General")
-                for g in g_list
-                if isinstance(g, dict)
-            }
-            chans = stalker_req(
-                {"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}
-            ).get("data", [])
+            gmap = {str(g.get("id")): g.get("title", "General") for g in g_list if isinstance(g, dict)}
+            chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
             host = self.headers.get("Host", "localhost:8080")
-            m3u = ["#EXTM3U"] + [
-                f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}'
-                for c in chans
-            ]
+            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
             self.send_response(200)
             self.send_header("Content-Type", "application/x-mpegurl")
             self.end_headers()
@@ -481,23 +470,13 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
         if parsed.path == "/stalker_play" and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
-            q = {
-                "type": "itv",
-                "action": "create_link",
-                "cmd": cmd_val,
-                "series": "",
-                "forced_storage": "0",
-                "disable_ad": "0",
-                "JsHttpRequest": "1-xml",
-            }
+            q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
             res = stalker_req(q)
             if not res or not res.get("cmd"):
                 stalker_login()
                 res = stalker_req(q)
             cmd_url = res.get("cmd", "")
-            target = (
-                cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
-            )
+            target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
 
         if not target:
             self.send_response(200)
@@ -510,8 +489,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             target,
             headers={
                 "User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)",
-                "Accept": "*/*",
-            },
+                "Accept": "*/*"}
         )
         if extra_hdrs:
             try:
