@@ -39,8 +39,8 @@ def stalker_req(params, auth=True):
     if auth and TOKEN:
         hdrs["Authorization"] = f"Bearer {TOKEN}"
     with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r:
-        return json.loads(r.read().decode("utf-8", errors="replace")).get("js", {})
-
+        raw = r.read().decode("utf-8", errors="replace").strip()
+        return json.loads(raw).get("js", {}) if raw else {}
 
 import hashlib
 
@@ -119,7 +119,7 @@ function initApp() {
   player.addEventListener('error', e => setStatus(`Playback Error (${e.detail.code}): ${e.detail.message}`));
   player.getNetworkingEngine().registerRequestFilter((type, request) => {
     request.uris = request.uris.map(uri => {
-      if (uri.startsWith(PROXY_URL) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
+      if (uri.startsWith(window.location.origin) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
 
       // Bypass Render proxy for /jtvp/ manifests & segments so the browser uses your Indian IP directly
       if (document.getElementById('direct-mode')?.checked) {
@@ -446,10 +446,15 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write("\n".join(m3u).encode("utf-8"))
             return
-        if parsed.path == "/stalker_play" and PORTAL:
-            res = stalker_req({"type": "itv", "action": "create_link", "cmd": params.get("cmd", [""])[0], "JsHttpRequest": "1-xml"})
-            cmd_url = res.get("cmd", "")
-            target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
+         if parsed.path == "/stalker_play" and PORTAL:
+             cmd_val = params.get("cmd", [""])[0]
+             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
+             res = stalker_req(q)
+             if not res or not res.get("cmd"):
+                 stalker_login()
+                 res = stalker_req(q)
+             cmd_url = res.get("cmd", "")
+             target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
 
         if not target:
             self.send_response(200)
