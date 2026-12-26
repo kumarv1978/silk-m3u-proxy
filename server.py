@@ -54,7 +54,7 @@ def stalker_login():
     global TOKEN
     prehash = hashlib.sha1(SN.encode()).hexdigest() if SN else ""
     res = stalker_req({"type": "stb", "action": "handshake", "token": "", "prehash": prehash, "JsHttpRequest": "1-xml"}, auth=False)
-    TOKEN = res.get("token", "")
+    TOKEN = res.get("token", "") if isinstance(res, dict) else ""
     stalker_req({
         "type": "stb", "action": "get_profile", "hd": "1", "sn": SN,
         "device_id": ID1, "device_id2": ID2, "auth_second_step": "1", "JsHttpRequest": "1-xml"
@@ -126,7 +126,7 @@ function initApp() {
   player.addEventListener('error', e => setStatus(`Playback Error (${e.detail.code}): ${e.detail.message}`));
   player.getNetworkingEngine().registerRequestFilter((type, request) => {
     request.uris = request.uris.map(uri => {
-      if (uri.startsWith(window.location.origin) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
+      if (uri.startsWith('/') || uri.startsWith(window.location.origin) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
 
       // Bypass Render proxy for /jtvp/ manifests & segments so the browser uses your Indian IP directly
       if (document.getElementById('direct-mode')?.checked) {
@@ -403,7 +403,9 @@ async function resolveClearKeys(ch) {
   }
   return keys;
 }
+let tsPlayer = null;
 async function playChannel(ch, el) {
+  if (tsPlayer) { try { tsPlayer.destroy(); } catch {} tsPlayer = null; }
   document.querySelectorAll('.channel').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
@@ -413,18 +415,22 @@ async function playChannel(ch, el) {
   try {
     const clearKeys = await resolveClearKeys(ch);
     if (Object.keys(clearKeys).length > 0) player.configure({ drm: { clearKeys } });
-    if (ch.url.includes('/stalker_play') && window.mpegts && mpegts.getFeatureList().mseLivePlayback) 
-    {
-        await player.unload();
-        const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: ch.url });
-        p.attachMediaElement(document.getElementById('video'));
-        p.load();
-        await p.play();
-    }
-    else
-    {
-        await player.load(ch.url);
-    }
+    try {
+  await player.load(ch.url);
+} catch (shakaErr) {
+  if (ch.url.includes('/stalker_play') && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
+    await player.unload();
+    const vid = document.getElementById('video');
+    vid.muted = false;
+    tsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: ch.url });
+    tsPlayer.on(mpegts.Events.ERROR, (errType, errDetail) => setStatus(`Stream Error: ${errType} (${errDetail})`));
+    tsPlayer.attachMediaElement(vid);
+    tsPlayer.load();
+    try { await tsPlayer.play(); } catch (pe) { if (pe.name !== 'AbortError') throw pe; }
+  } else {
+    throw shakaErr;
+  }
+}
 
     setStatus('Playing: ' + ch.name);
   } catch (e) { setStatus(`Failed (${ch.name}): ${e.message || 'Error ' + e.code}`); }
@@ -436,7 +442,7 @@ function waitForShaka() {
 waitForShaka();
 </script>
 </body>
-</html>""".replace("__M3U_URL__", M3U_URL)
+</html>""".replace("__M3U_URL__", "/stalker.m3u" if PORTAL else M3U_URL)
 
 
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
@@ -462,7 +468,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             gmap = {str(g.get("id")): g.get("title", "General") for g in g_list if isinstance(g, dict)}
             chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
             host = self.headers.get("Host", "localhost:8080")
-            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
             self.send_response(200)
             self.send_header("Content-Type", "application/x-mpegurl")
             self.end_headers()
@@ -487,8 +493,9 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
 
         is_stalker = self.path.startswith("/stalker_play")
         req_hdrs = {"User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)", "Accept": "*/*"}
-        if is_stalker:
+        if is_stalker and PORTAL.split("/")[2] in target:
             req_hdrs.update({"User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3", "X-User-Agent": "Model: MAG250; Link: WiFi", "Referer": PORTAL.rstrip("/") + "/", "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"})
+        print("STREAM TARGET:", repr(target))
         req = urllib.request.Request(target, headers=req_hdrs)
 
         if extra_hdrs:
@@ -570,6 +577,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 pass
 
         except Exception as e:
+            print("STREAM ERROR:", repr(target), repr(e))
             try:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
