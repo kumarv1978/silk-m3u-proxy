@@ -26,7 +26,9 @@ def stalker_req(params, auth=True):
     if auth and not TOKEN:
         stalker_login()
     base = PORTAL.rstrip("/")
-    api = base[:-17] + "/portal.php" if base.endswith("/stalker_portal/c") else base + "/portal.php"
+    api = base[:-2] + \
+        "/server/load.php" if base.endswith("/c") else base + \
+                                            "/server/load.php"
     url = f"{api}?{urllib.parse.urlencode(params)}"
     hdrs = {
         "User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3",
@@ -120,7 +122,7 @@ function initApp() {
       if (uri.startsWith(PROXY_URL) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
 
       // Bypass Render proxy for /jtvp/ manifests & segments so the browser uses your Indian IP directly
-      if (document.getElementById('direct-mode')?.checked || uri.includes('/jtvp/')) {
+      if (document.getElementById('direct-mode')?.checked) {
         try {
           const u = new URL(uri);
           if (u.search) activeQueryString = u.search;
