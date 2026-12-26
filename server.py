@@ -436,20 +436,18 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         target = params.get("url", [None])[0]
         extra_hdrs = params.get("headers", [None])[0]
         if parsed.path == "/stalker.m3u" and PORTAL:
-          chans = stalker_req(
-              {"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
-           host = self.headers.get("Host", "localhost:8080")
-           m3u = ["#EXTM3U"] + \
-               [f'#EXTINF:-1,{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
-           self.send_response(200)
-           self.send_header("Content-Type", "application/x-mpegurl")
-           self.end_headers()
-           self.wfile.write("\n".join(m3u).encode("utf-8"))
-           return
-     if parsed.path == "/stalker_play" and PORTAL:
-         res = stalker_req({"type": "itv", "action": "create_link", "cmd": params.get("cmd", [""])[0], "JsHttpRequest": "1-xml"})
-         cmd_url = res.get("cmd", "")
-         target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
+            chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
+            host = self.headers.get("Host", "localhost:8080")
+            m3u = ["#EXTM3U"] + [f'#EXTINF:-1,{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-mpegurl")
+            self.end_headers()
+            self.wfile.write("\n".join(m3u).encode("utf-8"))
+            return
+        if parsed.path == "/stalker_play" and PORTAL:
+            res = stalker_req({"type": "itv", "action": "create_link", "cmd": params.get("cmd", [""])[0], "JsHttpRequest": "1-xml"})
+            cmd_url = res.get("cmd", "")
+            target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
 
         if not target:
             self.send_response(200)
