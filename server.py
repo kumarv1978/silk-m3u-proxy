@@ -469,14 +469,6 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(e.read())
             except BrokenPipeError:
-            pass
-        except urllib.error.HTTPError as e:
-            try:
-                self.send_response(e.code)
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(e.read())
-            except BrokenPipeError:
                 pass
         except Exception as e:
             try:
