@@ -452,7 +452,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
          if parsed.path == "/stalker_play" and PORTAL:
              cmd_val = params.get("cmd", [""])[0]
              q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
-             res = stalker_req(q)
+                res = stalker_req(q)
              if not res or not res.get("cmd"):
                  stalker_login()
                  res = stalker_req(q)
