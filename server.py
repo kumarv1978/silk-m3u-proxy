@@ -418,7 +418,7 @@ async function playChannel(ch, el) {
     try {
   await player.load(ch.url);
 } catch (shakaErr) {
-  if (ch.url.includes('/stalker_play') && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
+  if (false && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
     await player.unload();
     const vid = document.getElementById('video');
     vid.muted = false;
@@ -565,6 +565,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 if ".m3u8" in final_url: print("M3U8 BODY:\n" + body.decode("utf-8", errors="replace"))
+            if ".m3u8" in final_url or "mpegurl" in ctype.lower(): print("M3U8 BODY:\n" + body.decode("utf-8", errors="replace")[:500])
             self.wfile.write(body)
         except BrokenPipeError:
             pass
