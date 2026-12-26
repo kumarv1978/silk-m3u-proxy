@@ -79,7 +79,7 @@ function initApp() {
       if (uri.startsWith(PROXY_URL) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
 
       // Bypass Render proxy for /jtvp/ manifests & segments so the browser uses your Indian IP directly
-      if (document.getElementById('direct-mode')?.checked) {
+      if (document.getElementById('direct-mode')?.checked || uri.includes('/jtvp/')) {
         try {
           const u = new URL(uri);
           if (u.search) activeQueryString = u.search;
