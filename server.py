@@ -449,6 +449,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
+        if "body" in locals(): self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
         self.send_header("Access-Control-Allow-Methods",
                          "GET, HEAD, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "*")
@@ -508,27 +510,11 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 pass
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
-                print("UPSTREAM OK:", resp.status, resp.geturl())
-                if ".m3u8" in resp.geturl(): print("M3U8:\n" + resp.peek(400).decode("utf-8", "replace"))
-                ctype = resp.headers.get("Content-Type", "application/octet-stream")
-                if parsed.path.startswith("/stalker_play") and ".m3u8" not in resp.geturl().lower() and "mpegurl" not in ctype.lower():
-                    self.send_response(resp.status)
-                    self.send_header("Content-Type", ctype)
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.end_headers()
-                    while True:
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-                return
-
                 body = resp.read()
-                ctype = resp.headers.get(
-                    "Content-Type", "application/octet-stream")
+                ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
                 base_dir = final_url.rsplit("/", 1)[0] + "/"
-
+                host = self.headers.get("Host", "localhost:8080")
                 if ".m3u8" in final_url or "mpegurl" in ctype.lower():
                     text = body.decode("utf-8", errors="replace")
                     rewritten = []
@@ -543,57 +529,44 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                 line
                             ))
                         else:
-                            rewritten.append(
-                                urllib.parse.urljoin(final_url, s))
-                    body = "\n".join(rewritten).encode("utf-8")
-
-                if ".mpd" in final_url or "dash+xml" in ctype:
-                    text = body.decode("utf-8", errors="replace")
-                    if "<BaseURL>" in text:
-                        text = re.sub(
-                            r"<BaseURL>([^<]+)</BaseURL>",
-                            lambda m: f"<BaseURL>{urllib.parse.urljoin(final_url, m.group(1).strip())}</BaseURL>",
-                            text
-                        )
-                    else:
-                        idx = text.find(">", text.find("<MPD"))
-                        if idx != -1:
-                            text = text[:idx + 1] + \
-                                f"\n  <BaseURL>{base_dir}</BaseURL>" + \
-                                text[idx + 1:]
-                    body = text.encode("utf-8")
-
+                            abs_u = urllib.parse.urljoin(final_url, s)
+                            if parsed.path.startswith("/stalker_play") and ".m3u8" in abs_u:
+                                sub_req = urllib.request.Request(abs_u, headers=req_hdrs)
+                                with urllib.request.urlopen(sub_req, timeout=15) as sub_r:
+                                    sub_url = sub_r.geturl()
+                                    sub_txt = sub_r.read().decode("utf-8", errors="replace")
+                                sub_lines = []
+                                for sl in sub_txt.splitlines():
+                                    ss = sl.strip()
+                                    if not ss or ss.startswith("#"):
+                                        sub_lines.append(re.sub(r'URI="([^"]+)"', lambda m: f'URI="http://{host}/?url={urllib.parse.quote(urllib.parse.urljoin(sub_url, m.group(1)), safe="")}"', sl))
+                                    else:
+                                        seg_u = urllib.parse.urljoin(sub_url, ss)
+                                        sub_lines.append(f"http://{host}/?url={urllib.parse.quote(seg_u, safe='')}")
+                                body = "\n".join(sub_lines).encode("utf-8")
+                                rewritten = None
+                                break
+                            rewritten.append(f"http://{host}/?url={urllib.parse.quote(abs_u, safe='')}" if parsed.path.startswith("/stalker_play") else abs_u)
+                    if rewritten is not None:
+                        body = "\n".join(rewritten).encode("utf-8")
                 self.send_response(resp.status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
                 self.end_headers()
-                if ".m3u8" in final_url: print("M3U8 BODY:\n" + body.decode("utf-8", errors="replace"))
-            if ".m3u8" in final_url or "mpegurl" in ctype.lower(): print("M3U8 BODY:\n" + body.decode("utf-8", errors="replace")[:500])
-            self.wfile.write(body)
-        except BrokenPipeError:
-            pass
-
-        except urllib.error.HTTPError as e:
-            print("HTTP ERR:", e.code, target)
-            print("UPSTREAM HTTP ERR:", e.code, target)
-            try:
-                self.send_response(e.code)
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(e.read())
-            except BrokenPipeError:
-                pass
-
+                self.wfile.write(body)
         except Exception as e:
-            print("STREAM ERROR:", repr(target), repr(e))
-            try:
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.end_headers()
-                self.wfile.write(str(e).encode("utf-8"))
-            except BrokenPipeError:
-                pass
-                
+            import traceback; traceback.print_exc()
+            err = str(e).encode("utf-8")
+            self.send_response(502)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(err)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(err)
+
 port = int(os.environ.get("PORT", 8080))
 print(f"Player running on port {port}")
 http.server.ThreadingHTTPServer(
