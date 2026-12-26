@@ -63,8 +63,6 @@ HTML_PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Silk M3U ClearKey & HLS Player</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.11.2/shaka-player.compiled.js"></script>
-<script src="https://jsdelivr.net"></script>
-<script src="https://jsdelivr.net"></script>
 <style>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
@@ -399,14 +397,7 @@ async function resolveClearKeys(ch) {
   }
   return keys;
 }
-let tsPlayer = null;
-function stopTsPlayer() {
-  if (tsPlayer) { try { tsPlayer.destroy(); } catch {} tsPlayer = null; }
-}
 async function playChannel(ch, el) {
-  stopTsPlayer();
-  const vid = document.getElementById('video');
-  vid.removeAttribute('src');
   document.querySelectorAll('.channel').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
@@ -416,17 +407,7 @@ async function playChannel(ch, el) {
   try {
     const clearKeys = await resolveClearKeys(ch);
     if (Object.keys(clearKeys).length > 0) player.configure({ drm: { clearKeys } });
-    const isRawTs = /\.ts(\?|$)/i.test(ch.url);
-    if (isRawTs && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
-      await player.unload();
-      const streamSrc = ch.url.startsWith('/') ? ch.url : PROXY_URL + encodeURIComponent(ch.url) + activeHeaders;
-      tsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: streamSrc });
-      tsPlayer.attachMediaElement(vid);
-      tsPlayer.load();
-      await tsPlayer.play();
-    } else {
-      await player.load(ch.url);
-    }
+    await player.load(ch.url);
     setStatus('Playing: ' + ch.name);
   } catch (e) { setStatus(`Failed (${ch.name}): ${e.message || 'Error ' + e.code}`); }
 }
@@ -466,15 +447,15 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                         for g in g_list if isinstance(g, dict)}
             chans = stalker_req(
                 {"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
-        host = self.headers.get("Host", "localhost:8080")
-        m3u = ["#EXTM3U"] + \
-            [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
-        self.send_response(200)
-        self.send_header("Content-Type", "application/x-mpegurl")
-        self.end_headers()
-        self.wfile.write("\n".join(m3u).encode("utf-8"))
-        return
-        if parsed.path in ("/stalker_play", "/stalker_play.m3u8") and PORTAL:
+            host = self.headers.get("Host", "localhost:8080")
+            m3u = ["#EXTM3U"] + \
+                [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-mpegurl")
+            self.end_headers()
+            self.wfile.write("\n".join(m3u).encode("utf-8"))
+            return
+        if parsed.path == "/stalker_play" and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
             res = stalker_req(q)
@@ -494,8 +475,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         req = urllib.request.Request(
             target,
             headers={
-                "User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3" if is_stalker_stream else "OTT Navigator/1.6.7.4 (Linux;Android 11)",
-                "Accept": "*/*", **({"X-User-Agent": "Model: MAG250; Link: WiFi", "Referer": PORTAL.rstrip("/") + "/", "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"} if is_stalker_stream else {})}
+                "User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)",
+                "Accept": "*/*"}
         )
         if extra_hdrs:
             try:
