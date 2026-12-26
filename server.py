@@ -564,7 +564,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Type", ctype)
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
-                self.wfile.write(body)
+                if ".m3u8" in final_url: print("M3U8 BODY:\n" + body.decode("utf-8", errors="replace"))
+            self.wfile.write(body)
         except BrokenPipeError:
             pass
 
