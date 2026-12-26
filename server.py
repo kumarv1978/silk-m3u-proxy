@@ -40,7 +40,13 @@ def stalker_req(params, auth=True):
         hdrs["Authorization"] = f"Bearer {TOKEN}"
     with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r:
         raw = r.read().decode("utf-8", errors="replace").strip()
-        return json.loads(raw).get("js", {}) if raw else {}
+        if auth and "Authorization failed" in raw:
+            TOKEN = ""
+            stalker_login()
+            hdrs["Authorization"] = f"Bearer {TOKEN}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r2:
+                raw = r2.read().decode("utf-8", errors="replace").strip()
+        return json.loads(raw).get("js", {}) if raw and raw.startswith("{") else {}
 
 import hashlib
 
@@ -62,6 +68,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Silk M3U ClearKey & HLS Player</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.11.2/shaka-player.compiled.js"></script>
+<script src="https://jsdelivr.net"></script>
 <style>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
@@ -293,7 +300,7 @@ function loadFromFile(event) {
 }
 function parseM3U(text) {
   channels = []; const groups = new Set();
-  const lines = text.split(/\\r?\\n/);
+  const lines = text.split(/\r?\n/);
   let current = { name: '', clearKeys: {}, licenseUrl: '', headers: {} };
   for (let line of lines) {
     line = line.trim();
@@ -406,7 +413,19 @@ async function playChannel(ch, el) {
   try {
     const clearKeys = await resolveClearKeys(ch);
     if (Object.keys(clearKeys).length > 0) player.configure({ drm: { clearKeys } });
-    await player.load(ch.url);
+    if (ch.url.includes('/stalker_play') && window.mpegts && mpegts.getFeatureList().mseLivePlayback) 
+    {
+        await player.unload();
+        const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: ch.url });
+        p.attachMediaElement(document.getElementById('video'));
+        p.load();
+        await p.play();
+    }
+    else
+    {
+        await player.load(ch.url);
+    }
+
     setStatus('Playing: ' + ch.name);
   } catch (e) { setStatus(`Failed (${ch.name}): ${e.message || 'Error ' + e.code}`); }
 }
@@ -443,13 +462,13 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             gmap = {str(g.get("id")): g.get("title", "General") for g in g_list if isinstance(g, dict)}
             chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
             host = self.headers.get("Host", "localhost:8080")
-            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
             self.send_response(200)
             self.send_header("Content-Type", "application/x-mpegurl")
             self.end_headers()
             self.wfile.write("\n".join(m3u).encode("utf-8"))
             return
-        if parsed.path == "/stalker_play" and PORTAL:
+        if parsed.path.startswith == "/stalker_play" and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
             res = stalker_req(q)
@@ -480,6 +499,19 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 pass
         try:
             with URL_OPENER.open(req, timeout=15) as resp:
+                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                if parsed.path.startswith("/stalker_play") and "mpegurl" not in ctype.lower():
+                    self.send_response(resp.status)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.end_headers()
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                return
+
                 body = resp.read()
                 ctype = resp.headers.get(
                     "Content-Type", "application/octet-stream")
