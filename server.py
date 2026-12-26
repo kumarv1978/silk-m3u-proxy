@@ -529,7 +529,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
 
         except Exception as e:
             try:
-                self.send_response(502)
+                self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(str(e).encode("utf-8"))
