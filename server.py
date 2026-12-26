@@ -64,6 +64,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <title>Silk M3U ClearKey & HLS Player</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.11.2/shaka-player.compiled.js"></script>
 <script src="https://jsdelivr.net"></script>
+<script src="https://jsdelivr.net"></script>
 <style>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
@@ -465,14 +466,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                         for g in g_list if isinstance(g, dict)}
             chans = stalker_req(
                 {"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
-            host = self.headers.get("Host", "localhost:8080")
-            m3u = ["#EXTM3U"] + \
-                [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-mpegurl")
-            self.end_headers()
-            self.wfile.write("\n".join(m3u).encode("utf-8"))
-            return
+        host = self.headers.get("Host", "localhost:8080")
+        m3u = ["#EXTM3U"] + \
+            [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-mpegurl")
+        self.end_headers()
+        self.wfile.write("\n".join(m3u).encode("utf-8"))
+        return
         if parsed.path in ("/stalker_play", "/stalker_play.m3u8") and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
