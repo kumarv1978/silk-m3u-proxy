@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import http.server
@@ -42,12 +43,12 @@ def stalker_req(params, auth=True):
         raw = r.read().decode("utf-8", errors="replace").strip()
         return json.loads(raw).get("js", {}) if raw else {}
 
-import hashlib
 
 def stalker_login():
     global TOKEN
     prehash = hashlib.sha1(SN.encode()).hexdigest() if SN else ""
-    res = stalker_req({"type": "stb", "action": "handshake", "token": "", "prehash": prehash, "JsHttpRequest": "1-xml"}, auth=False)
+    res = stalker_req({"type": "stb", "action": "handshake", "token": "",
+                      "prehash": prehash, "JsHttpRequest": "1-xml"}, auth=False)
     TOKEN = res.get("token", "")
     stalker_req({
         "type": "stb", "action": "get_profile", "hd": "1", "sn": SN,
@@ -438,12 +439,17 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         target = params.get("url", [None])[0]
         extra_hdrs = params.get("headers", [None])[0]
         if parsed.path == "/stalker.m3u" and PORTAL:
-            raw_g = stalker_req({"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"})
-            g_list = raw_g if isinstance(raw_g, list) else raw_g.get("data", [])
-            gmap = {str(g.get("id")): g.get("title", "General") for g in g_list if isinstance(g, dict)}
-            chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
+            raw_g = stalker_req(
+                {"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"})
+            g_list = raw_g if isinstance(
+                raw_g, list) else raw_g.get("data", [])
+            gmap = {str(g.get("id")): g.get("title", "General")
+                        for g in g_list if isinstance(g, dict)}
+            chans = stalker_req(
+                {"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
             host = self.headers.get("Host", "localhost:8080")
-            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+            m3u = ["#EXTM3U"] + \
+                [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
             self.send_response(200)
             self.send_header("Content-Type", "application/x-mpegurl")
             self.end_headers()
@@ -550,3 +556,4 @@ port = int(os.environ.get("PORT", 8080))
 print(f"Player running on port {port}")
 http.server.ThreadingHTTPServer(
     ("0.0.0.0", port), ProxyHandler).serve_forever()
+
