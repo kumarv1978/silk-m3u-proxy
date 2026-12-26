@@ -455,15 +455,15 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write("\n".join(m3u).encode("utf-8"))
             return
-        if parsed.path == "/stalker_play" and PORTAL:
-            cmd_val = params.get("cmd", [""])[0]
-            q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
-            res = stalker_req(q)
-            if not res or not res.get("cmd"):
-                stalker_login()
+         if parsed.path == "/stalker_play" and PORTAL:
+             cmd_val = params.get("cmd", [""])[0]
+             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
                 res = stalker_req(q)
-                cmd_url = res.get("cmd", "")
-                target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
+             if not res or not res.get("cmd"):
+                 stalker_login()
+                 res = stalker_req(q)
+             cmd_url = res.get("cmd", "")
+             target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
 
         if not target:
             self.send_response(200)
