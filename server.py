@@ -517,6 +517,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(body)
         except BrokenPipeError:
             pass
+
         except urllib.error.HTTPError as e:
             try:
                 self.send_response(e.code)
@@ -525,15 +526,16 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(e.read())
             except BrokenPipeError:
                 pass
+
         except Exception as e:
             try:
                 self.send_response(502)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(str(e).encode("utf-8"))
             except BrokenPipeError:
                 pass
-
-
+                
 port = int(os.environ.get("PORT", 8080))
 print(f"Player running on port {port}")
 http.server.ThreadingHTTPServer(
