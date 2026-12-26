@@ -470,9 +470,11 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             host = self.headers.get("Host", "localhost:8080")
             m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
             self.send_response(200)
+            out_m3u = "\n".join(m3u).encode("utf-8")
             self.send_header("Content-Type", "application/x-mpegurl")
+            self.send_header("Content-Length", str(len(out_m3u)))
             self.end_headers()
-            self.wfile.write("\n".join(m3u).encode("utf-8"))
+            self.wfile.write(out_m3u)
             return
         if parsed.path.startswith("/stalker_play") and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
