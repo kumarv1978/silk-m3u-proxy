@@ -507,7 +507,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         try:
             with URL_OPENER.open(req, timeout=15) as resp:
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
-                if parsed.path.startswith("/stalker_play") and "mpegurl" not in ctype.lower():
+                if parsed.path.startswith("/stalker_play") and ".m3u8" not in resp.geturl().lower() and "mpegurl" not in ctype.lower():
                     self.send_response(resp.status)
                     self.send_header("Content-Type", ctype)
                     self.send_header("Access-Control-Allow-Origin", "*")
