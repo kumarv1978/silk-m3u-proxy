@@ -42,10 +42,12 @@ def stalker_req(params, auth=True):
         return json.loads(r.read().decode("utf-8", errors="replace")).get("js", {})
 
 
+import hashlib
+
 def stalker_login():
     global TOKEN
-    res = stalker_req({"type": "stb", "action": "handshake",
-                      "token": "", "JsHttpRequest": "1-xml"}, auth=False)
+    prehash = hashlib.sha1(SN.encode()).hexdigest() if SN else ""
+    res = stalker_req({"type": "stb", "action": "handshake", "token": "", "prehash": prehash, "JsHttpRequest": "1-xml"}, auth=False)
     TOKEN = res.get("token", "")
     stalker_req({
         "type": "stb", "action": "get_profile", "hd": "1", "sn": SN,
