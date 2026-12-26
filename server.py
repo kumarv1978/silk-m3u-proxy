@@ -26,9 +26,7 @@ def stalker_req(params, auth=True):
     if auth and not TOKEN:
         stalker_login()
     base = PORTAL.rstrip("/")
-    api = base[:-2] + \
-        "/server/load.php" if base.endswith("/c") else base + \
-                                            "/server/load.php"
+    api = base[:-17] + "/portal.php" if base.endswith("/stalker_portal/c") else base + "/portal.php"
     url = f"{api}?{urllib.parse.urlencode(params)}"
     hdrs = {
         "User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3",
