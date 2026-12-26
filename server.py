@@ -300,7 +300,7 @@ function loadFromFile(event) {
 }
 function parseM3U(text) {
   channels = []; const groups = new Set();
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\\r?\\n/);
   let current = { name: '', clearKeys: {}, licenseUrl: '', headers: {} };
   for (let line of lines) {
     line = line.trim();
@@ -485,12 +485,12 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(HTML_PAGE.encode("utf-8"))
             return
 
-        req = urllib.request.Request(
-            target,
-            headers={
-                "User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)",
-                "Accept": "*/*"}
-        )
+        is_stalker = self.path.startswith("/stalker_play")
+        req_hdrs = {"User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)", "Accept": "*/*"}
+        if is_stalker:
+            req_hdrs.update({"User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3", "X-User-Agent": "Model: MAG250; Link: WiFi", "Referer": PORTAL.rstrip("/") + "/", "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"})
+        req = urllib.request.Request(target, headers=req_hdrs)
+
         if extra_hdrs:
             try:
                 for hk, hv in json.loads(extra_hdrs).items():
