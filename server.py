@@ -506,6 +506,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 pass
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
+                print("UPSTREAM OK:", resp.status, resp.geturl(), resp.headers.get("Content-Type"))
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 if parsed.path.startswith("/stalker_play") and ".m3u8" not in resp.geturl().lower() and "mpegurl" not in ctype.lower():
                     self.send_response(resp.status)
@@ -568,6 +569,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             pass
 
         except urllib.error.HTTPError as e:
+            print("UPSTREAM HTTP ERR:", e.code, target)
             try:
                 self.send_response(e.code)
                 self.send_header("Access-Control-Allow-Origin", "*")
