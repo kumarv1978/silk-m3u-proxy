@@ -12,6 +12,47 @@ URL_OPENER = urllib.request.build_opener(
 
 M3U_URL = "https://8088y.dpdns.org/testing.m3u"
 
+PORTAL = os.environ.get("PORTAL", "").strip()
+MAC = os.environ.get("MAC", "").strip()
+SN = os.environ.get("SN", "").strip()
+ID1 = os.environ.get("ID1", "").strip()
+ID2 = os.environ.get("ID2", "").strip()
+
+TOKEN = ""
+
+
+def stalker_req(params, auth=True):
+    global TOKEN
+    if auth and not TOKEN:
+        stalker_login()
+    base = PORTAL.rstrip("/")
+    api = base[:-2] + \
+        "/server/load.php" if base.endswith("/c") else base + \
+                                            "/server/load.php"
+    url = f"{api}?{urllib.parse.urlencode(params)}"
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3",
+        "X-User-Agent": "Model: MAG250; Link: WiFi",
+        "Referer": base + "/",
+        "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"
+    }
+    if auth and TOKEN:
+        hdrs["Authorization"] = f"Bearer {TOKEN}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r:
+        return json.loads(r.read().decode("utf-8", errors="replace")).get("js", {})
+
+
+def stalker_login():
+    global TOKEN
+    res = stalker_req({"type": "stb", "action": "handshake",
+                      "token": "", "JsHttpRequest": "1-xml"}, auth=False)
+    TOKEN = res.get("token", "")
+    stalker_req({
+        "type": "stb", "action": "get_profile", "hd": "1", "sn": SN,
+        "device_id": ID1, "device_id2": ID2, "auth_second_step": "1", "JsHttpRequest": "1-xml"
+    })
+
+
 HTML_PAGE = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -235,7 +276,8 @@ async function loadFromUrl() {
   if (!url) return;
   setStatus('Fetching M3U playlist...');
   try {
-    const res = await fetch(PROXY_URL + encodeURIComponent(url));
+    const fetchTarget = url.startsWith('/') ? url : PROXY_URL + encodeURIComponent(url);
+    const res = await fetch(fetchTarget);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     parseM3U(await res.text());
   } catch (err) { setStatus('Failed to fetch M3U: ' + err.message); }
@@ -393,6 +435,19 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         params = urllib.parse.parse_qs(parsed.query)
         target = params.get("url", [None])[0]
         extra_hdrs = params.get("headers", [None])[0]
+     if parsed.path == "/stalker.m3u" and PORTAL:
+         chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
+         host = self.headers.get("Host", "localhost:8080")
+         m3u = ["#EXTM3U"] + [f'#EXTINF:-1,{c.get("name")}\nhttp://{host}/stalker_play?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+         self.send_response(200)
+         self.send_header("Content-Type", "application/x-mpegurl")
+         self.end_headers()
+         self.wfile.write("\n".join(m3u).encode("utf-8"))
+         return
+     if parsed.path == "/stalker_play" and PORTAL:
+         res = stalker_req({"type": "itv", "action": "create_link", "cmd": params.get("cmd", [""])[0], "JsHttpRequest": "1-xml"})
+         cmd_url = res.get("cmd", "")
+         target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
 
         if not target:
             self.send_response(200)
