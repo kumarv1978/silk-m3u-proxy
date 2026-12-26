@@ -68,7 +68,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Silk M3U ClearKey & HLS Player</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.11.2/shaka-player.compiled.js"></script>
-<script src="https://jsdelivr.net"></script>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@latest/dist/mpegts.min.js"></script>
 <style>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
@@ -468,7 +468,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write("\n".join(m3u).encode("utf-8"))
             return
-        if parsed.path.startswith == "/stalker_play" and PORTAL:
+        if parsed.path.startswith("/stalker_play") and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
             res = stalker_req(q)
