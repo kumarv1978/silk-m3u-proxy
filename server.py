@@ -7,7 +7,8 @@ import json
 import http.cookiejar
 
 COOKIE_JAR = http.cookiejar.CookieJar()
-URL_OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(COOKIE_JAR))
+URL_OPENER = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(COOKIE_JAR))
 
 M3U_URL = "https://8088y.dpdns.org/testing.m3u"
 
@@ -374,11 +375,13 @@ waitForShaka();
 </body>
 </html>""".replace("__M3U_URL__", M3U_URL)
 
+
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods",
+                         "GET, HEAD, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "*")
         self.end_headers()
 
@@ -413,7 +416,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         try:
             with URL_OPENER.open(req, timeout=15) as resp:
                 body = resp.read()
-                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                ctype = resp.headers.get(
+                    "Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
                 base_dir = final_url.rsplit("/", 1)[0] + "/"
 
@@ -431,15 +435,24 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                 line
                             ))
                         else:
-                            rewritten.append(urllib.parse.urljoin(final_url, s))
+                            rewritten.append(
+                                urllib.parse.urljoin(final_url, s))
                     body = "\n".join(rewritten).encode("utf-8")
 
                 if ".mpd" in final_url or "dash+xml" in ctype:
                     text = body.decode("utf-8", errors="replace")
-                    if "<BaseURL>" not in text:
+                    if "<BaseURL>" in text:
+                        text = re.sub(
+                            r"<BaseURL>([^<]+)</BaseURL>",
+                            lambda m: f"<BaseURL>{urllib.parse.urljoin(final_url, m.group(1).strip())}</BaseURL>",
+                            text
+                        )
+                    else:
                         idx = text.find(">", text.find("<MPD"))
                         if idx != -1:
-                            text = text[:idx+1] + f"\n  <BaseURL>{base_dir}</BaseURL>" + text[idx+1:]
+                            text = text[:idx + 1] + \
+                                f"\n  <BaseURL>{base_dir}</BaseURL>" + \
+                                text[idx + 1:]
                     body = text.encode("utf-8")
 
                 self.send_response(resp.status)
@@ -448,6 +461,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
         except BrokenPipeError:
+            pass
+        except urllib.error.HTTPError as e:
+            try:
+                self.send_response(e.code)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(e.read())
+            except BrokenPipeError:
             pass
         except urllib.error.HTTPError as e:
             try:
@@ -465,6 +486,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             except BrokenPipeError:
                 pass
 
+
 port = int(os.environ.get("PORT", 8080))
 print(f"Player running on port {port}")
-http.server.ThreadingHTTPServer(("0.0.0.0", port), ProxyHandler).serve_forever()
+http.server.ThreadingHTTPServer(
+    ("0.0.0.0", port), ProxyHandler).serve_forever()
