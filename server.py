@@ -469,4 +469,72 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 pass
         try:
-            with URL_OPENER.open(req, timeou
+            with URL_OPENER.open(req, timeout=15) as resp:
+                body = resp.read()
+                ctype = resp.headers.get(
+                    "Content-Type", "application/octet-stream")
+                final_url = resp.geturl()
+                base_dir = final_url.rsplit("/", 1)[0] + "/"
+
+                if ".m3u8" in final_url or "mpegurl" in ctype.lower():
+                    text = body.decode("utf-8", errors="replace")
+                    rewritten = []
+                    for line in text.splitlines():
+                        s = line.strip()
+                        if not s:
+                            rewritten.append(line)
+                        elif s.startswith("#"):
+                            rewritten.append(re.sub(
+                                r'URI="([^"]+)"',
+                                lambda m: f'URI="{urllib.parse.urljoin(final_url, m.group(1))}"',
+                                line
+                            ))
+                        else:
+                            rewritten.append(
+                                urllib.parse.urljoin(final_url, s))
+                    body = "\n".join(rewritten).encode("utf-8")
+
+                if ".mpd" in final_url or "dash+xml" in ctype:
+                    text = body.decode("utf-8", errors="replace")
+                    if "<BaseURL>" in text:
+                        text = re.sub(
+                            r"<BaseURL>([^<]+)</BaseURL>",
+                            lambda m: f"<BaseURL>{urllib.parse.urljoin(final_url, m.group(1).strip())}</BaseURL>",
+                            text
+                        )
+                    else:
+                        idx = text.find(">", text.find("<MPD"))
+                        if idx != -1:
+                            text = text[:idx + 1] + \
+                                f"\n  <BaseURL>{base_dir}</BaseURL>" + \
+                                text[idx + 1:]
+                    body = text.encode("utf-8")
+
+                self.send_response(resp.status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(body)
+        except BrokenPipeError:
+            pass
+        except urllib.error.HTTPError as e:
+            try:
+                self.send_response(e.code)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(e.read())
+            except BrokenPipeError:
+                pass
+        except Exception as e:
+            try:
+                self.send_response(502)
+                self.end_headers()
+                self.wfile.write(str(e).encode("utf-8"))
+            except BrokenPipeError:
+                pass
+
+
+port = int(os.environ.get("PORT", 8080))
+print(f"Player running on port {port}")
+http.server.ThreadingHTTPServer(
+    ("0.0.0.0", port), ProxyHandler).serve_forever()
