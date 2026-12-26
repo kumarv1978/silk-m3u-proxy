@@ -1,4 +1,3 @@
-import hashlib
 import os
 import re
 import http.server
@@ -8,7 +7,8 @@ import json
 import http.cookiejar
 
 COOKIE_JAR = http.cookiejar.CookieJar()
-URL_OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(COOKIE_JAR))
+URL_OPENER = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(COOKIE_JAR))
 
 M3U_URL = "https://8088y.dpdns.org/testing.m3u"
 
@@ -26,53 +26,33 @@ def stalker_req(params, auth=True):
     if auth and not TOKEN:
         stalker_login()
     base = PORTAL.rstrip("/")
-    api = (
-        base[:-2] + "/server/load.php"
-        if base.endswith("/c")
-        else base + "/server/load.php"
-    )
+    api = base[:-2] + \
+        "/server/load.php" if base.endswith("/c") else base + \
+                                            "/server/load.php"
     url = f"{api}?{urllib.parse.urlencode(params)}"
     hdrs = {
         "User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3",
         "X-User-Agent": "Model: MAG250; Link: WiFi",
         "Referer": base + "/",
-        "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata",
+        "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"
     }
     if auth and TOKEN:
         hdrs["Authorization"] = f"Bearer {TOKEN}"
-    with urllib.request.urlopen(
-        urllib.request.Request(url, headers=hdrs), timeout=15
-    ) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r:
         raw = r.read().decode("utf-8", errors="replace").strip()
         return json.loads(raw).get("js", {}) if raw else {}
 
+import hashlib
 
 def stalker_login():
     global TOKEN
     prehash = hashlib.sha1(SN.encode()).hexdigest() if SN else ""
-    res = stalker_req(
-        {
-            "type": "stb",
-            "action": "handshake",
-            "token": "",
-            "prehash": prehash,
-            "JsHttpRequest": "1-xml",
-        },
-        auth=False,
-    )
+    res = stalker_req({"type": "stb", "action": "handshake", "token": "", "prehash": prehash, "JsHttpRequest": "1-xml"}, auth=False)
     TOKEN = res.get("token", "")
-    stalker_req(
-        {
-            "type": "stb",
-            "action": "get_profile",
-            "hd": "1",
-            "sn": SN,
-            "device_id": ID1,
-            "device_id2": ID2,
-            "auth_second_step": "1",
-            "JsHttpRequest": "1-xml",
-        }
-    )
+    stalker_req({
+        "type": "stb", "action": "get_profile", "hd": "1", "sn": SN,
+        "device_id": ID1, "device_id2": ID2, "auth_second_step": "1", "JsHttpRequest": "1-xml"
+    })
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -444,7 +424,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods",
+                         "GET, HEAD, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "*")
         self.end_headers()
 
@@ -468,15 +449,15 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write("\n".join(m3u).encode("utf-8"))
             return
-        if parsed.path == "/stalker_play" and PORTAL:
-            cmd_val = params.get("cmd", [""])[0]
-            q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
-            res = stalker_req(q)
-            if not res or not res.get("cmd"):
-                stalker_login()
-                res = stalker_req(q)
-            cmd_url = res.get("cmd", "")
-            target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
+         if parsed.path == "/stalker_play" and PORTAL:
+             cmd_val = params.get("cmd", [""])[0]
+             q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
+             res = stalker_req(q)
+             if not res or not res.get("cmd"):
+                 stalker_login()
+                 res = stalker_req(q)
+             cmd_url = res.get("cmd", "")
+             target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
 
         if not target:
             self.send_response(200)
@@ -500,7 +481,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         try:
             with URL_OPENER.open(req, timeout=15) as resp:
                 body = resp.read()
-                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                ctype = resp.headers.get(
+                    "Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
                 base_dir = final_url.rsplit("/", 1)[0] + "/"
 
@@ -512,15 +494,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                         if not s:
                             rewritten.append(line)
                         elif s.startswith("#"):
-                            rewritten.append(
-                                re.sub(
-                                    r'URI="([^"]+)"',
-                                    lambda m: f'URI="{urllib.parse.urljoin(final_url, m.group(1))}"',
-                                    line,
-                                )
-                            )
+                            rewritten.append(re.sub(
+                                r'URI="([^"]+)"',
+                                lambda m: f'URI="{urllib.parse.urljoin(final_url, m.group(1))}"',
+                                line
+                            ))
                         else:
-                            rewritten.append(urllib.parse.urljoin(final_url, s))
+                            rewritten.append(
+                                urllib.parse.urljoin(final_url, s))
                     body = "\n".join(rewritten).encode("utf-8")
 
                 if ".mpd" in final_url or "dash+xml" in ctype:
@@ -529,16 +510,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                         text = re.sub(
                             r"<BaseURL>([^<]+)</BaseURL>",
                             lambda m: f"<BaseURL>{urllib.parse.urljoin(final_url, m.group(1).strip())}</BaseURL>",
-                            text,
+                            text
                         )
                     else:
                         idx = text.find(">", text.find("<MPD"))
                         if idx != -1:
-                            text = (
-                                text[: idx + 1]
-                                + f"\n  <BaseURL>{base_dir}</BaseURL>"
-                                + text[idx + 1 :]
-                            )
+                            text = text[:idx + 1] + \
+                                f"\n  <BaseURL>{base_dir}</BaseURL>" + \
+                                text[idx + 1:]
                     body = text.encode("utf-8")
 
                 self.send_response(resp.status)
@@ -566,8 +545,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(str(e).encode("utf-8"))
             except BrokenPipeError:
                 pass
-
-
+                
 port = int(os.environ.get("PORT", 8080))
 print(f"Player running on port {port}")
-http.server.ThreadingHTTPServer(("0.0.0.0", port), ProxyHandler).serve_forever()
+http.server.ThreadingHTTPServer(
+    ("0.0.0.0", port), ProxyHandler).serve_forever()
