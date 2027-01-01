@@ -334,13 +334,17 @@ window.loadVod = async function(cat) {
   box.value = cat ? '/stalker_vod.m3u?cat=' + encodeURIComponent(cat) : '/stalker.m3u';
   await loadFromUrl();
 }
-if (M3U_URL === '/stalker.m3u') {
+
+  if (M3U_URL.startsWith('/stalker')) {
   fetch('/stalker_vod_cats').then(r => r.json()).then(cats => {
     const sel = document.getElementById('vod-filter');
+    sel.innerHTML = '<option value="">Live TV Channels</option>';
     cats.forEach(c => sel.add(new Option(c.title, c.id)));
+    const m = document.getElementById('m3u-url').value.match(/cat=([^&]+)/);
+    if (m) sel.value = decodeURIComponent(m[1]);
   }).catch(() => {});
 }
-  if (M3U_URL) loadFromUrl().then(() => { if (M3U_URL.startsWith('/stalker')) fetch('/stalker_vod_cats').then(r => r.json()).then(cats => { const sel = document.getElementById('vod-filter'); if (sel.options.length <= 1) { cats.forEach(c => sel.add(new Option(c.title, c.id))); if (M3U_URL.includes('cat=105')) sel.value = '105'; } }); });
+if (M3U_URL) loadFromUrl().then(() => { if (M3U_URL.startsWith('/stalker')) fetch('/stalker_vod_cats').then(r => r.json()).then(cats => { const sel = document.getElementById('vod-filter'); if (sel.options.length <= 1) { cats.forEach(c => sel.add(new Option(c.title, c.id))); if (M3U_URL.includes('cat=105')) sel.value = '105'; } }); });
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 async function loadFromUrl() {
