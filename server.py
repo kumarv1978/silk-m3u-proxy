@@ -152,7 +152,24 @@ let player, channels = [], activeQueryString = "", activeHeaders = "";
 function initApp() {
   shaka.polyfill.installAll();
   player = new shaka.Player(document.getElementById('video'));
-  player.addEventListener('error', e => setStatus(`Playback Error (${e.detail.code}): ${e.detail.message}`));
+  player.addEventListener('error', async e => {
+  const code = e.detail && e.detail.code;
+  if ([3004, 3006, 3014, 3016].includes(code) && window.Hls && Hls.isSupported() && currentChUrl) {
+    setStatus('Switching to HLS.js decoder...');
+    try {
+      await player.unload();
+      if (hlsPlayer) { try { hlsPlayer.destroy(); } catch {} }
+      const vid = document.getElementById('video');
+      hlsPlayer = new Hls({ enableWorker: true, lowLatencyMode: false });
+      hlsPlayer.loadSource(currentChUrl);
+      hlsPlayer.attachMedia(vid);
+      hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => { setStatus('Playing (HLS.js)'); vid.play().catch(() => {}); });
+      hlsPlayer.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) setStatus('HLS.js Error: ' + d.details); });
+      return;
+    } catch {}
+  }
+  setStatus(`Playback Error (${code}): ${e.detail.message}`);
+});
   player.getNetworkingEngine().registerRequestFilter((type, request) => {
     request.uris = request.uris.map(uri => {
       if (uri.startsWith('/') || uri.startsWith(window.location.origin) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
@@ -508,14 +525,19 @@ async function playChannel(ch, el) {
     tsPlayer.attachMediaElement(vid);
     tsPlayer.load();
     try { await tsPlayer.play(); } catch (pe) { if (pe.name !== 'AbortError') throw pe; }
-  } else if (window.Hls && Hls.isSupported()) {
+  } else if (document.getElementById('video').canPlayType('application/vnd.apple.mpegurl')) {
+  await player.unload();
+  const vid = document.getElementById('video');
+  vid.src = ch.url;
+  await vid.play();
+} else if (window.Hls && Hls.isSupported()) {
       await player.unload();
       const vid = document.getElementById('video');
       hlsPlayer = new Hls({ enableWorker: true, lowLatencyMode: false });
       hlsPlayer.loadSource(ch.url);
       hlsPlayer.attachMedia(vid);
       await new Promise((res, rej) => {
-        hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => { vid.play().then(res).catch(rej); });
+        hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => { setStatus('Playing (HLS.js): ' + ch.name); vid.play().then(res).catch(rej); });
         hlsPlayer.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) rej(new Error(d.details)); });
       });
     } else {
