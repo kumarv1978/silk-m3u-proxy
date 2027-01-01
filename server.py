@@ -168,7 +168,7 @@ HTML_PAGE = """<!DOCTYPE html>
   #player-wrap { flex: 1; display: flex; flex-direction: column; background: #000; position: relative; }
   video { width: 100%; height: 100%; }
   #status { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.8); padding: 8px 12px; border-radius: 4px; font-size: 13px; pointer-events: none; z-index: 10; }
-</style>
+#controls{padding:6px;max-height:38vh;overflow-y:auto}#controls input,#controls select,#controls button{padding:4px 6px;margin-bottom:4px;font-size:12px}#kbd-help{display:none}.channel{padding:10px 8px;font-size:15px}</style>
 </head>
 <body>
 <div id="sidebar">
