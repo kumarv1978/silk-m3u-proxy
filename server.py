@@ -94,6 +94,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <input type="file" id="m3u-file" accept=".m3u,.m3u8" onchange="loadFromFile(event)">
     <input type="text" id="search" placeholder="Filter channels..." oninput="filterChannels()">
 <select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
+<select id="vod-filter" onchange="loadVod(this.value)"><option value="">Media Library (VOD)</option></select>
 <select id="video-select" onchange="changeVideo()"><option value="auto" selected>Video: Auto</option><option value="none">No Video</option></select>
 <select id="audio-select" onchange="changeAudio()"><option value="auto">Audio: Auto</option><option value="none">No Audio</option></select>
 <label><input type="checkbox" id="direct-mode" style="width:auto"> Direct Play</label>
@@ -304,6 +305,18 @@ player.addEventListener('trackschanged', () => {
   aSel.value = [...aSel.options].some(o => o.value === prevA) ? prevA : 'auto';
 });
 document.getElementById('m3u-url').value = M3U_URL;
+
+async function loadVod(cat) {
+  const box = document.getElementById('m3u-url');
+  box.value = cat ? '/stalker_vod.m3u?cat=' + encodeURIComponent(cat) : '/stalker.m3u';
+  await loadFromUrl();
+}
+if (M3U_URL === '/stalker.m3u') {
+  fetch('/stalker_vod_cats').then(r => r.json()).then(cats => {
+    const sel = document.getElementById('vod-filter');
+    cats.forEach(c => sel.add(new Option(c.title, c.id)));
+  }).catch(() => {});
+}
   if (M3U_URL) loadFromUrl();
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
@@ -455,7 +468,9 @@ async function playChannel(ch, el) {
     tsPlayer.load();
     try { await tsPlayer.play(); } catch (pe) { if (pe.name !== 'AbortError') throw pe; }
   } else {
-    throw shakaErr;
+    const vid = document.getElementById('video');
+            vid.src = ch.url;
+            await vid.play();
   }
 }
 
@@ -505,9 +520,38 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out_m3u)
             return
+        if parsed.path == "/stalker_vod_cats" and PORTAL:
+            raw_v = stalker_req({"type": "vod", "action": "get_categories", "JsHttpRequest": "1-xml"})
+            v_list = raw_v if isinstance(raw_v, list) else raw_v.get("data", [])
+            data = json.dumps([{"id": str(x.get("id")), "title": x.get("title", "VOD")} for x in v_list if isinstance(x, dict)]).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if parsed.path == "/stalker_vod.m3u" and PORTAL:
+            cat = params.get("cat", ["*"])[0]
+            items = []
+            for pg in range(1, 6):
+                res = stalker_req({"type": "vod", "action": "get_ordered_list", "category": cat, "p": str(pg), "JsHttpRequest": "1-xml"})
+                batch = res.get("data", []) if isinstance(res, dict) else []
+                if not batch:
+                    break
+                items.extend(batch)
+            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="VOD",{x.get("name")}\n/stalker_play.m3u8?kind=vod&cmd={urllib.parse.quote(x.get("cmd", ""), safe="")}' for x in items]
+            out_m3u = "\n".join(m3u).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-mpegurl")
+            self.send_header("Content-Length", str(len(out_m3u)))
+            self.end_headers()
+            self.wfile.write(out_m3u)
+            return
+
         if parsed.path.startswith("/stalker_play") and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
-            q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
+            q = {"type": params.get("kind", ["itv"])[0], "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
             res = stalker_req(q)
             if not res or not res.get("cmd"):
                 stalker_login()
@@ -537,6 +581,21 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 pass
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
+                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                final_url = resp.geturl()
+                if not (".m3u8" in final_url or ".mpd" in final_url or "mpegurl" in ctype.lower() or "dash+xml" in ctype.lower()):
+                    self.send_response(resp.status)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    if resp.headers.get("Content-Length"):
+                        self.send_header("Content-Length", resp.headers.get("Content-Length"))
+                    self.end_headers()
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                    return
                 body = resp.read()
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
