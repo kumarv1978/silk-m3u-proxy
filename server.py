@@ -50,6 +50,32 @@ def stalker_req(params, auth=True):
 
 import hashlib
 
+def resolve_vod_target(cmd_val):
+    print("VOD STEP 1 CMD:", repr(cmd_val))
+    res = stalker_req({"type": "vod", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"})
+    url = res.get("cmd", "") if isinstance(res, dict) else ""
+    if not url and "/media/" in cmd_val:
+        mid = re.sub(r"\D", "", cmd_val)
+        sub = stalker_req({"type": "vod", "action": "get_ordered_list", "movie_id": mid, "p": "1", "JsHttpRequest": "1-xml"})
+        print("VOD STEP 2 SUB:", str(sub)[:400])
+        files = sub.get("data", []) if isinstance(sub, dict) else []
+        if files and isinstance(files[0], dict):
+            direct_u = (files[0].get("url") or "").strip()
+            if direct_u:
+                for test_cmd in (direct_u, files[0].get("id"), f"/media/file_{files[0].get('id')}.mpg"):
+                    r_cl = stalker_req({"type": "vod", "action": "create_link", "cmd": str(test_cmd), "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"})
+                    print("TEST CREATE_LINK:", str(test_cmd)[:40], "->", r_cl)
+                    if isinstance(r_cl, dict) and r_cl.get("cmd"):
+                        direct_u = r_cl["cmd"].split(" ", 1)[-1].strip()
+                        break
+                url = direct_u
+            else:
+                fcmd = files[0].get("cmd") or f"/media/file_{files[0].get('id')}.mpg"
+                res = stalker_req({"type": "vod", "action": "create_link", "cmd": fcmd, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"})
+                url = res.get("cmd", "") if isinstance(res, dict) else ""
+    print("VOD LINK RAW:", repr(url))
+    return url.split(" ", 1)[1].strip() if " " in url else url.strip()
+
 def stalker_login():
     global TOKEN
     prehash = hashlib.sha1(SN.encode()).hexdigest() if SN else ""
@@ -306,7 +332,7 @@ player.addEventListener('trackschanged', () => {
 });
 document.getElementById('m3u-url').value = M3U_URL;
 
-async function loadVod(cat) {
+window.loadVod = async function(cat) {
   const box = document.getElementById('m3u-url');
   box.value = cat ? '/stalker_vod.m3u?cat=' + encodeURIComponent(cat) : '/stalker.m3u';
   await loadFromUrl();
@@ -317,7 +343,7 @@ if (M3U_URL === '/stalker.m3u') {
     cats.forEach(c => sel.add(new Option(c.title, c.id)));
   }).catch(() => {});
 }
-  if (M3U_URL) loadFromUrl();
+  if (M3U_URL) loadFromUrl().then(() => { if (M3U_URL === '/stalker.m3u') fetch('/stalker_vod_cats').then(r => r.json()).then(cats => { const sel = document.getElementById('vod-filter'); if (sel.options.length <= 1) cats.forEach(c => sel.add(new Option(c.title, c.id))); }); });
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 async function loadFromUrl() {
@@ -540,7 +566,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 if not batch:
                     break
                 items.extend(batch)
-            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="VOD",{x.get("name")}\n/stalker_play.m3u8?kind=vod&cmd={urllib.parse.quote(x.get("cmd", ""), safe="")}' for x in items]
+            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="VOD",{x.get("name")}\n/stalker_play.m3u8?kind=vod&cmd={urllib.parse.quote(x.get("cmd") or ("/media/file_" + str(x.get("id")) + ".mpg"), safe="")}' for x in items]
             out_m3u = "\n".join(m3u).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/x-mpegurl")
@@ -551,13 +577,13 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
 
         if parsed.path.startswith("/stalker_play") and PORTAL:
             cmd_val = params.get("cmd", [""])[0]
-            q = {"type": params.get("kind", ["itv"])[0], "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
-            res = stalker_req(q)
-            if not res or not res.get("cmd"):
-                stalker_login()
-                res = stalker_req(q)
-            cmd_url = res.get("cmd", "")
-            target = cmd_url.split(" ", 1)[1].strip() if " " in cmd_url else cmd_url.strip()
+            if params.get("kind", ["itv"])[0] == "vod":
+                target = resolve_vod_target(cmd_val)
+            else:
+                q = {"type": "itv", "action": "create_link", "cmd": cmd_val, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"}
+                res = stalker_req(q) or (stalker_login() or stalker_req(q))
+                cu = res.get("cmd", "") if isinstance(res, dict) else ""
+                target = cu.split(" ", 1)[1].strip() if " " in cu else cu.strip()
 
         if not target:
             self.send_response(200)
@@ -567,8 +593,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
 
         is_stalker = self.path.startswith("/stalker_play")
+        if False:
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            return
         req_hdrs = {"User-Agent": "OTT Navigator/1.6.7.4 (Linux;Android 11)", "Accept": "*/*"}
-        if is_stalker and PORTAL.split("/")[2] in target:
+        if is_stalker:
             req_hdrs.update({"User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3", "X-User-Agent": "Model: MAG250; Link: WiFi", "Referer": PORTAL.rstrip("/") + "/", "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"})
         print("STREAM TARGET:", repr(target))
         req = urllib.request.Request(target, headers=req_hdrs)
@@ -580,7 +612,24 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 pass
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            try:
+                resp = urllib.request.urlopen(req, timeout=15)
+            except urllib.error.HTTPError as he:
+                if he.code == 403 and is_stalker:
+                    resp = None
+                    for alt_ua in ("Lavf/58.76.100", "VLC/3.0.18 LibVLC/3.0.18", "Mozilla/5.0"):
+                        try:
+                            alt_req = urllib.request.Request(target, headers={"User-Agent": alt_ua, "Accept": "*/*"})
+                            resp = urllib.request.urlopen(alt_req, timeout=15)
+                            req_hdrs = {"User-Agent": alt_ua, "Accept": "*/*"}
+                            break
+                        except Exception:
+                            pass
+                    if resp is None:
+                        raise
+                else:
+                    raise
+            with resp:
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
                 final_url = resp.geturl()
                 if not (".m3u8" in final_url or ".mpd" in final_url or "mpegurl" in ctype.lower() or "dash+xml" in ctype.lower()):
