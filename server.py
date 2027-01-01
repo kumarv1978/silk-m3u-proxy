@@ -94,6 +94,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <script src="https://cdn.jsdelivr.net/npm/mux.js@latest/dist/mux.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.11.2/shaka-player.compiled.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mpegts.js@latest/dist/mpegts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest/dist/hls.min.js"></script>
 <style>
   body { margin: 0; font-family: sans-serif; background: #111; color: #fff; display: flex; height: 100vh; overflow: hidden; }
   #sidebar { width: 340px; background: #1a1a1a; display: flex; flex-direction: column; border-right: 1px solid #333; }
@@ -481,9 +482,10 @@ async function resolveClearKeys(ch) {
   }
   return keys;
 }
-let tsPlayer = null;
+let tsPlayer = null, hlsPlayer = null;
 async function playChannel(ch, el) {
   if (tsPlayer) { try { tsPlayer.destroy(); } catch {} tsPlayer = null; }
+  if (hlsPlayer) { try { hlsPlayer.destroy(); } catch {} hlsPlayer = null; }
   
   document.querySelectorAll('.channel').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
@@ -506,11 +508,22 @@ async function playChannel(ch, el) {
     tsPlayer.attachMediaElement(vid);
     tsPlayer.load();
     try { await tsPlayer.play(); } catch (pe) { if (pe.name !== 'AbortError') throw pe; }
-  } else {
-    const vid = document.getElementById('video');
-            vid.src = ch.url;
-            await vid.play();
-  }
+  } else if (window.Hls && Hls.isSupported()) {
+      await player.unload();
+      const vid = document.getElementById('video');
+      hlsPlayer = new Hls({ enableWorker: true, lowLatencyMode: false });
+      hlsPlayer.loadSource(ch.url);
+      hlsPlayer.attachMedia(vid);
+      await new Promise((res, rej) => {
+        hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => { vid.play().then(res).catch(rej); });
+        hlsPlayer.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) rej(new Error(d.details)); });
+      });
+    } else {
+      await player.unload();
+      const vid = document.getElementById('video');
+      vid.src = ch.url;
+      await vid.play();
+    }
 }
 
     setStatus('Playing: ' + ch.name);
