@@ -41,14 +41,14 @@ def start_ff(src_url, key=""):
         cur_dir = f"{FF_OUT}/s{FF_SEQ}"
         os.makedirs(cur_dir, exist_ok=True)
         FF_PROC = subprocess.Popen([
-            "ffmpeg", "-y", "-analyzeduration", "1000000", "-probesize", "1000000",
-            "-i", src_url,
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-pix_fmt", "yuv420p", "-vf", "scale=-2:480", "-r", "25", "-threads", "0",
-            "-c:a", "aac", "-ac", "2", "-b:a", "128k",
-            "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
-            "-hls_flags", "delete_segments", f"{cur_dir}/live.m3u8"
-        ])
+                "ffmpeg", "-y", "-analyzeduration", "1000000", "-probesize", "1000000",
+                "-i", src_url,
+                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-pix_fmt", "yuv420p", "-vf", "scale=-2:720", "-r", "25", "-threads", "0",
+                "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+                "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+                "-hls_flags", "delete_segments",
+                f"{cur_dir}/live.m3u8"
+            ])
     for _ in range(80):
         if os.path.exists(f"{cur_dir}/live.m3u8") and os.path.exists(f"{cur_dir}/live0.ts"):
             touch_ff()
@@ -307,7 +307,8 @@ document.addEventListener('keydown', e => {
   const inList = active && active.classList.contains('channel');
   const onVideo = active && active.id === 'video';
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
-  const k = e.key;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+const k = e.key;
   const kc = e.keyCode || e.which;
 
   // Fire TV Remote Media Keys (work anywhere, even when a dropdown or channel is focused)
@@ -729,10 +730,12 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
           with (FF_LOCK if params.get("ff", ["0"])[0] == "1" else threading.Lock()):
             if params.get("ff", ["0"])[0] == "1":
                 m3u_p = start_ff("", key=params.get("cmd", [""])[0])
+                if not m3u_p and FF_PROC and FF_PROC.poll() is None and FF_KEY == params.get("cmd", [""])[0]:
+                    m3u_p = f"{FF_OUT}/s{FF_SEQ}/live.m3u8"
                 if m3u_p and os.path.isfile(m3u_p):
                     txt = open(m3u_p, "r", encoding="utf-8").read()
                     base_p = "/" + os.path.dirname(m3u_p) + "/"
-                    body = ("\n".join(base_p + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())).encode("utf-8")
+                    body = ("\n".join(base_p + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln.replace('URI="init.mp4"', f'URI="{base_p}init.mp4"').replace('URI="init.mp4"', f'URI="{base_p}init.mp4"') for ln in txt.splitlines())).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-mpegurl")
                     self.send_header("Access-Control-Allow-Origin", "*")
@@ -781,7 +784,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             if m3u_path and os.path.isfile(m3u_path):
                 txt = open(m3u_path, "r", encoding="utf-8").read()
                 base_p = "/" + os.path.dirname(m3u_path) + "/"
-                txt = "\n".join(base_p + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())
+                txt = "\n".join(base_p + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln.replace('URI="init.mp4"', f'URI="{base_p}init.mp4"').replace('URI="init.mp4"', f'URI="{base_p}init.mp4"') for ln in txt.splitlines())
                 body = txt.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-mpegurl")
