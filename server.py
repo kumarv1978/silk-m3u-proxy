@@ -155,10 +155,13 @@ function initApp() {
   const videoEl = document.getElementById('video');
 videoEl.volume = 0.2;
 
-document.getElementById('channel-list').addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); }
-  if (e.key === 'ArrowUp') { e.preventDefault(); e.target.previousElementSibling?.focus(); }
-});
+function pageChannels(step) {
+  const list = document.getElementById('channel-list');
+  list.scrollBy({ top: step * list.clientHeight * 0.85, behavior: 'smooth' });
+  const items = [...list.querySelectorAll('.channel')];
+  const next = items.find(el => el.offsetTop >= list.scrollTop) || items.at(-1);
+  if (next) next.focus({ preventScroll: true });
+}
 
 function stepChannel(delta) {
   const items = [...document.querySelectorAll('#channel-list .channel')];
@@ -410,7 +413,7 @@ async function playChannel(ch, el) {
   document.querySelectorAll('.channel').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
-  try { activeQueryString = new URL(ch.url).search; } catch { activeQueryString = ""; }
+  try { activeQueryString = new URL(ch.url, window.location.origin).search; } catch { activeQueryString = ""; }
   activeHeaders = Object.keys(ch.headers || {}).length ? '&headers=' + encodeURIComponent(JSON.stringify(ch.headers)) : '';
   player.resetConfiguration();
   try {
@@ -419,7 +422,7 @@ async function playChannel(ch, el) {
     try {
   await player.load(ch.url);
 } catch (shakaErr) {
-  if (false && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
+  if (window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
     await player.unload();
     const vid = document.getElementById('video');
     vid.muted = false;
