@@ -1,14 +1,17 @@
 import threading
 LOGIN_LOCK = threading.Lock()
 import shutil, subprocess, time
-FF_PROC, FF_OUT, FF_KEY, FF_SEEN = None, "_ff_out", "", 0.0
+FF_PROC, FF_OUT, FF_KEY, FF_SEEN, FF_SEQ, FF_LOCK = None, "_ff_out", "", 0.0, 0, threading.Lock()
 
 def stop_ff():
     global FF_PROC, FF_KEY
     FF_KEY = ""
     if FF_PROC:
-        try: FF_PROC.kill()
-        except Exception: pass
+        try:
+            FF_PROC.kill()
+            FF_PROC.wait(timeout=3)
+        except Exception:
+            pass
         FF_PROC = None
     shutil.rmtree(FF_OUT, True)
 
@@ -25,31 +28,31 @@ def _ff_watchdog():
 threading.Thread(target=_ff_watchdog, daemon=True).start()
 
 def start_ff(src_url, key=""):
-    global FF_PROC, FF_KEY
+    global FF_PROC, FF_KEY, FF_SEQ
     touch_ff()
     if FF_PROC and FF_PROC.poll() is None and key and key == FF_KEY:
-        for _ in range(60):
-            if os.path.exists(f"{FF_OUT}/live.m3u8") and os.path.exists(f"{FF_OUT}/live0.ts"):
-                touch_ff()
-                return f"{FF_OUT}/live.m3u8"
-            time.sleep(0.25)
-    if not src_url:
+        cur_dir = f"{FF_OUT}/s{FF_SEQ}"
+    elif not src_url:
         return None
-    stop_ff()
-    FF_KEY = key
-    os.makedirs(FF_OUT, exist_ok=True)
-    FF_PROC = subprocess.Popen([
-        "ffmpeg", "-y", "-i", src_url,
-        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-        "-pix_fmt", "yuv420p", "-vf", "scale=-2:480,fps=25",
-        "-c:a", "aac", "-ac", "2", "-b:a", "128k",
-        "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
-        "-hls_flags", "delete_segments", f"{FF_OUT}/live.m3u8"
-    ])
+    else:
+        stop_ff()
+        FF_SEQ += 1
+        FF_KEY = key
+        cur_dir = f"{FF_OUT}/s{FF_SEQ}"
+        os.makedirs(cur_dir, exist_ok=True)
+        FF_PROC = subprocess.Popen([
+            "ffmpeg", "-y", "-analyzeduration", "1000000", "-probesize", "1000000",
+            "-i", src_url,
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-pix_fmt", "yuv420p", "-vf", "scale=-2:480", "-r", "25", "-threads", "0",
+            "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+            "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+            "-hls_flags", "delete_segments", f"{cur_dir}/live.m3u8"
+        ])
     for _ in range(80):
-        if os.path.exists(f"{FF_OUT}/live.m3u8") and os.path.exists(f"{FF_OUT}/live0.ts"):
+        if os.path.exists(f"{cur_dir}/live.m3u8") and os.path.exists(f"{cur_dir}/live0.ts"):
             touch_ff()
-            return f"{FF_OUT}/live.m3u8"
+            return f"{cur_dir}/live.m3u8"
         time.sleep(0.25)
 
 import os
@@ -94,13 +97,13 @@ def stalker_req(params, auth=True):
     }
     if auth and TOKEN:
         hdrs["Authorization"] = f"Bearer {TOKEN}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=10) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=25) as r:
         raw = r.read().decode("utf-8", errors="replace").strip()
         if auth and "Authorization failed" in raw:
             TOKEN = ""
             stalker_login()
             hdrs["Authorization"] = f"Bearer {TOKEN}"
-            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=10) as r2:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=25) as r2:
                 raw = r2.read().decode("utf-8", errors="replace").strip()
     return json.loads(raw).get("js", {}) if raw and raw.startswith("{") else {}
 
@@ -582,7 +585,7 @@ async function playChannel(ch, el) {
   const isHevc = /hevc|h265/i.test(ch.name);
   const playUrl = isHevc ? (ch.url.startsWith('/') ? ch.url + (ch.url.includes('?') ? '&ff=1' : '?ff=1') : PROXY_URL + encodeURIComponent(ch.url) + '&ff=1') : ch.url;
   currentChUrl = playUrl;
-  if (isHevc) { setStatus('Transcoding HEVC/AC-3 via FFmpeg: ' + ch.name); } else { fetch('/ff_stop').catch(() => {}); }
+  if (isHevc) { await player.unload(); setStatus('Transcoding HEVC/AC-3 via FFmpeg: ' + ch.name); } else { fetch('/ff_stop').catch(() => {}); }
   await player.load(playUrl);
 } catch (shakaErr) {
   if (false && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
@@ -676,7 +679,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         if parsed.path == "/stalker.m3u" and PORTAL:
             raw_g = stalker_req({"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"}); gmap = {str(g.get("id")): g.get("title", "General") for g in (raw_g if isinstance(raw_g, list) else raw_g.get("data", [])) if isinstance(g, dict)}
             chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
-            out_m3u = ("#EXTM3U\n" + "\n".join(f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans)).encode("utf-8")
+            out_m3u = ("#EXTM3U\n" + "\n".join(f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans if (c.get("cmd") or "").strip())).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/x-mpegurl")
             self.send_header("Content-Length", str(len(out_m3u)))
@@ -723,11 +726,13 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if parsed.path.startswith("/stalker_play") and PORTAL:
+          with (FF_LOCK if params.get("ff", ["0"])[0] == "1" else threading.Lock()):
             if params.get("ff", ["0"])[0] == "1":
                 m3u_p = start_ff("", key=params.get("cmd", [""])[0])
                 if m3u_p and os.path.isfile(m3u_p):
                     txt = open(m3u_p, "r", encoding="utf-8").read()
-                    body = ("\n".join("/_ff_out/" + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())).encode("utf-8")
+                    base_p = "/" + os.path.dirname(m3u_p) + "/"
+                    body = ("\n".join(base_p + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-mpegurl")
                     self.send_header("Access-Control-Allow-Origin", "*")
@@ -747,10 +752,17 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 target = cu.split(" ", 1)[1].strip() if " " in cu else cu.strip()
 
         if not target:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            if parsed.path == "/":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(HTML_PAGE.encode("utf-8"))
+                return
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            self.wfile.write(HTML_PAGE.encode("utf-8"))
+            self.wfile.write(b"Empty stream URL from portal")
             return
 
         is_stalker = self.path.startswith("/stalker_play")
@@ -768,7 +780,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             m3u_path = start_ff(target, key=params.get("cmd", [target])[0])
             if m3u_path and os.path.isfile(m3u_path):
                 txt = open(m3u_path, "r", encoding="utf-8").read()
-                txt = "\n".join("/_ff_out/" + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())
+                base_p = "/" + os.path.dirname(m3u_path) + "/"
+                txt = "\n".join(base_p + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())
                 body = txt.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-mpegurl")
