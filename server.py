@@ -497,7 +497,7 @@ async function playChannel(ch, el) {
     try {
   await player.load(ch.url);
 } catch (shakaErr) {
-  if (window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
+  if (false && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
     await player.unload();
     const vid = document.getElementById('video'); vid.removeAttribute('src'); vid.load();
     vid.muted = false;
