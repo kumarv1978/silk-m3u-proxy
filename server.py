@@ -99,8 +99,10 @@ HTML_PAGE = """<!DOCTYPE html>
 <label><input type="checkbox" id="direct-mode" style="width:auto"> Direct Play</label>
 <div id="kbd-help" style="font-size:11px;color:#bbb;background:#181818;padding:6px 8px;border-radius:4px;line-height:1.5;margin-top:4px;border:1px solid #333;">
   <b style="color:#ff9900;">Fire TV Remote:</b>
-  <b>&gt;&gt; / &lt;&lt;</b> Next/Prev Ch &bull;
+  <b>Ch+/-</b> Next/Prev Ch &bull;
+  <b>Vol+/-</b> Vol +- &bull;
   <b>Play/Pause</b> Video On/Off &bull;
+  <b>Page up/down</b> Scroll up/down &bull;
   <b>D-Pad</b> Navigate &bull;
   <b>D-Pad Right</b> Player Focus<br>
   <b style="color:#fff;">Keyboard:</b>
@@ -199,14 +201,29 @@ document.addEventListener('keydown', e => {
   const kc = e.keyCode || e.which;
 
   // Fire TV Remote Media Keys (work anywhere, even when a dropdown or channel is focused)
-  if (k === 'MediaFastForward' || k === 'MediaTrackNext' || kc === 228 || kc === 87) {
+  if (k === 'ChannelUp' || k === 'MediaFastForward' || k === 'MediaTrackNext' || kc === 166 || kc === 228 || kc === 87) {
     e.preventDefault();
     stepChannel(1);
     return;
   }
-  if (k === 'MediaRewind' || k === 'MediaTrackPrevious' || kc === 227 || kc === 88) {
+  if (k === 'ChannelDown' || k === 'MediaRewind' || k === 'MediaTrackPrevious' || kc === 167 || kc === 227 || kc === 88) {
     e.preventDefault();
     stepChannel(-1);
+    return;
+  }
+  if (k === 'AudioVolumeMute' || kc === 173 || k === 'm' || k === 'M') {
+    e.preventDefault();
+    toggleAudioMode();
+    return;
+  }
+  if (k === 'AudioVolumeUp' || kc === 175 || k === '+' || k === '=') {
+    e.preventDefault();
+    videoEl.volume += 0.05;
+    return;
+  }
+  if (k === 'AudioVolumeDown' || kc === 174 || k === '-' || k === '_') {
+    e.preventDefault();
+    videoEl.volume -= 0.05;
     return;
   }
   if (k === 'MediaPlayPause' || kc === 179) {
@@ -249,6 +266,12 @@ document.addEventListener('keydown', e => {
   } else if (k === 'p' || k === 'P' || k === 'PageUp') {
     e.preventDefault();
     stepChannel(-1);
+  } else if (k === 'PageDown' || kc === 34) {
+    e.preventDefault();
+    pageChannels(1);
+  } else if (k === 'PageUp' || kc === 33) {
+    e.preventDefault();
+    pageChannels(-1);
   } else if (k === 'v' || k === 'V') {
     toggleVideoMode(e.shiftKey);
   } else if (k === 'm' || k === 'M') {
