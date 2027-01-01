@@ -661,11 +661,12 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     if resp.headers.get("Content-Length"):
                         self.send_header("Content-Length", resp.headers.get("Content-Length"))
                     self.end_headers()
-                    while True:
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
+                    if self.command != "HEAD":
+                        while True:
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
                     return
                 body = resp.read()
                 ctype = resp.headers.get("Content-Type", "application/octet-stream")
@@ -712,7 +713,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(body)
+                if self.command != "HEAD":
+                    self.wfile.write(body)
         except Exception as e:
             import traceback; traceback.print_exc()
             err = str(e).encode("utf-8")
