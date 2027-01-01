@@ -328,28 +328,37 @@ player.addEventListener('trackschanged', () => {
   aSel.value = [...aSel.options].some(o => o.value === prevA) ? prevA : 'auto';
 });
 document.getElementById('m3u-url').value = M3U_URL;
-
-window.loadVod = async function(cat) {
-  const box = document.getElementById('m3u-url');
-  box.value = cat ? '/stalker_vod.m3u?cat=' + encodeURIComponent(cat) : '/stalker.m3u';
-  await loadFromUrl();
-}
-
+  window.loadVod = async function(cat) {
+    const box = document.getElementById('m3u-url');
+    box.value = cat ? '/stalker_vod.m3u?cat=' + encodeURIComponent(cat) : '/stalker.m3u';
+    await loadFromUrl();
+  };
   if (M3U_URL.startsWith('/stalker')) {
-  fetch('/stalker_vod_cats').then(r => r.json()).then(cats => {
-    const sel = document.getElementById('vod-filter');
-    sel.innerHTML = '<option value="">Live TV Channels</option>';
-    cats.forEach(c => sel.add(new Option(c.title, c.id)));
-    const m = document.getElementById('m3u-url').value.match(/cat=([^&]+)/);
-    if (m) sel.value = decodeURIComponent(m[1]);
-  }).catch(() => {});
+  setStatus('Loading VOD & Live TV...');
+    Promise.all([
+      fetch('/stalker_vod_cats').then(r => r.json()).catch(() => []),
+      fetch('/stalker_vod.m3u?cat=105').then(r => r.text()).catch(() => ''),
+      fetch('/stalker.m3u').then(r => r.text()).catch(() => '')
+    ]).then(([cats, vTxt, lTxt]) => {
+      const vSel = document.getElementById('vod-filter');
+      vSel.innerHTML = '<option value="">Live TV Channels</option>';
+      cats.forEach(c => vSel.add(new Option(c.title, c.id)));
+      vSel.value = '105';
+      parseM3U(vTxt + String.fromCharCode(10) + lTxt);
+      document.getElementById('group-filter').value = 'VOD';
+      filterChannels();
+    });
+  } else if (M3U_URL) {
+    loadFromUrl();
+  }
 }
-if (M3U_URL) loadFromUrl().then(() => { if (M3U_URL.startsWith('/stalker')) fetch('/stalker_vod_cats').then(r => r.json()).then(cats => { const sel = document.getElementById('vod-filter'); if (sel.options.length <= 1) { cats.forEach(c => sel.add(new Option(c.title, c.id))); if (M3U_URL.includes('cat=105')) sel.value = '105'; } }); });
-}
+
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 async function loadFromUrl() {
   const url = document.getElementById('m3u-url').value.trim();
   if (!url) return;
+  const vs = document.getElementById('vod-filter');
+  if (vs) { if (!url.startsWith('/stalker')) { vs.value = ''; vs.style.display = 'none'; } else { vs.style.display = ''; } }
   setStatus('Fetching M3U playlist...');
   try {
     const fetchTarget = url.startsWith('/') ? url : PROXY_URL + encodeURIComponent(url);
@@ -361,6 +370,8 @@ async function loadFromUrl() {
 function loadFromFile(event) {
   const file = event.target.files[0];
   if (!file) return;
+  const vs = document.getElementById('vod-filter');
+  if (vs) { vs.value = ''; vs.style.display = 'none'; }
   const reader = new FileReader();
   reader.onload = e => parseM3U(e.target.result);
   reader.readAsText(file);
@@ -473,6 +484,7 @@ async function resolveClearKeys(ch) {
 let tsPlayer = null;
 async function playChannel(ch, el) {
   if (tsPlayer) { try { tsPlayer.destroy(); } catch {} tsPlayer = null; }
+  
   document.querySelectorAll('.channel').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
   setStatus('Loading: ' + ch.name);
@@ -487,7 +499,7 @@ async function playChannel(ch, el) {
 } catch (shakaErr) {
   if (window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
     await player.unload();
-    const vid = document.getElementById('video');
+    const vid = document.getElementById('video'); vid.removeAttribute('src'); vid.load();
     vid.muted = false;
     tsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: ch.url });
     tsPlayer.on(mpegts.Events.ERROR, (errType, errDetail) => setStatus(`Stream Error: ${errType} (${errDetail})`));
@@ -675,7 +687,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                             ))
                         else:
                             abs_u = urllib.parse.urljoin(final_url, s)
-                            if parsed.path.startswith("/stalker_play") and ".m3u8" in abs_u:
+                            if False:
                                 sub_req = urllib.request.Request(abs_u, headers=req_hdrs)
                                 with urllib.request.urlopen(sub_req, timeout=30) as sub_r:
                                     sub_url = sub_r.geturl()
@@ -691,7 +703,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                                 body = "\n".join(sub_lines).encode("utf-8")
                                 rewritten = None
                                 break
-                            rewritten.append(f"/?url={urllib.parse.quote(abs_u, safe='')}" if parsed.path.startswith("/stalker_play") else abs_u)
+                            rewritten.append(f"/?url={urllib.parse.quote(abs_u, safe='')}")
                     if rewritten is not None:
                         body = "\n".join(rewritten).encode("utf-8")
                 self.send_response(resp.status)
