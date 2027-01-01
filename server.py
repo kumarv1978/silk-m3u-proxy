@@ -175,6 +175,7 @@ HTML_PAGE = """<!DOCTYPE html>
   <div id="controls">
     <input type="text" id="m3u-url" placeholder="M3U Playlist URL...">
     <button onclick="loadFromUrl()">Reload M3U URL</button>
+<button onclick="location.replace(location.pathname + '?r=' + Date.now())" style="background:#444;">Hard Refresh App</button>
     <input type="file" id="m3u-file" accept=".m3u,.m3u8" onchange="loadFromFile(event)">
     <input type="text" id="search" placeholder="Filter channels..." oninput="filterChannels()">
 <select id="group-filter" onchange="filterChannels()"><option value="">All Groups</option></select>
