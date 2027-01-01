@@ -1,3 +1,5 @@
+import threading
+LOGIN_LOCK = threading.Lock()
 from ff_remux import start_ff
 import os
 import re
@@ -25,7 +27,9 @@ TOKEN = ""
 def stalker_req(params, auth=True):
     global TOKEN
     if auth and not TOKEN:
-        stalker_login()
+        with LOGIN_LOCK:
+            if not TOKEN:
+                stalker_login()
     base = PORTAL.rstrip("/")
     api = base[:-2] + \
         "/server/load.php" if base.endswith("/c") else base + \
@@ -361,11 +365,13 @@ document.getElementById('m3u-url').value = M3U_URL;
   };
   if (M3U_URL.startsWith('/stalker')) {
   setStatus('Loading VOD & Live TV...');
-    Promise.all([
-      fetch('/stalker_vod_cats').then(r => r.json()).catch(() => []),
-      fetch('/stalker_vod.m3u?cat=105').then(r => r.text()).catch(() => ''),
-      fetch('/stalker.m3u').then(r => r.text()).catch(() => '')
-    ]).then(([cats, vTxt, lTxt]) => {
+    fetch('/stalker_vod_cats').then(r => r.json()).catch(() => []).then(cats =>
+      Promise.all([
+        Promise.resolve(cats),
+        fetch('/stalker_vod.m3u?cat=105').then(r => r.text()).catch(() => ''),
+        fetch('/stalker.m3u').then(r => r.text()).catch(() => '')
+      ])
+    ).then(([cats, vTxt, lTxt]) => {
       const vSel = document.getElementById('vod-filter');
       vSel.innerHTML = '<option value="">Live TV Channels</option>';
       cats.forEach(c => vSel.add(new Option(c.title, c.id)));
