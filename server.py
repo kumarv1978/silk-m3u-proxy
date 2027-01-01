@@ -38,13 +38,13 @@ def stalker_req(params, auth=True):
     }
     if auth and TOKEN:
         hdrs["Authorization"] = f"Bearer {TOKEN}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r:
         raw = r.read().decode("utf-8", errors="replace").strip()
         if auth and "Authorization failed" in raw:
             TOKEN = ""
             stalker_login()
             hdrs["Authorization"] = f"Bearer {TOKEN}"
-            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=15) as r2:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r2:
                 raw = r2.read().decode("utf-8", errors="replace").strip()
         return json.loads(raw).get("js", {}) if raw and raw.startswith("{") else {}
 
@@ -623,14 +623,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 pass
         try:
             try:
-                resp = urllib.request.urlopen(req, timeout=15)
+                resp = urllib.request.urlopen(req, timeout=30)
             except urllib.error.HTTPError as he:
                 if he.code == 403 and is_stalker:
                     resp = None
                     for alt_ua in ("Lavf/58.76.100", "VLC/3.0.18 LibVLC/3.0.18", "Mozilla/5.0"):
                         try:
                             alt_req = urllib.request.Request(target, headers={"User-Agent": alt_ua, "Accept": "*/*"})
-                            resp = urllib.request.urlopen(alt_req, timeout=15)
+                            resp = urllib.request.urlopen(alt_req, timeout=30)
                             req_hdrs = {"User-Agent": alt_ua, "Accept": "*/*"}
                             break
                         except Exception:
@@ -677,21 +677,21 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                             abs_u = urllib.parse.urljoin(final_url, s)
                             if parsed.path.startswith("/stalker_play") and ".m3u8" in abs_u:
                                 sub_req = urllib.request.Request(abs_u, headers=req_hdrs)
-                                with urllib.request.urlopen(sub_req, timeout=15) as sub_r:
+                                with urllib.request.urlopen(sub_req, timeout=30) as sub_r:
                                     sub_url = sub_r.geturl()
                                     sub_txt = sub_r.read().decode("utf-8", errors="replace")
                                 sub_lines = []
                                 for sl in sub_txt.splitlines():
                                     ss = sl.strip()
                                     if not ss or ss.startswith("#"):
-                                        sub_lines.append(re.sub(r'URI="([^"]+)"', lambda m: f'URI="http://{host}/?url={urllib.parse.quote(urllib.parse.urljoin(sub_url, m.group(1)), safe="")}"', sl))
+                                        sub_lines.append(re.sub(r'URI="([^"]+)"', lambda m: f'URI="/?url={urllib.parse.quote(urllib.parse.urljoin(sub_url, m.group(1)), safe="")}"', sl))
                                     else:
                                         seg_u = urllib.parse.urljoin(sub_url, ss)
-                                        sub_lines.append(f"http://{host}/?url={urllib.parse.quote(seg_u, safe='')}")
+                                        sub_lines.append(f"/?url={urllib.parse.quote(seg_u, safe='')}")
                                 body = "\n".join(sub_lines).encode("utf-8")
                                 rewritten = None
                                 break
-                            rewritten.append(f"http://{host}/?url={urllib.parse.quote(abs_u, safe='')}" if parsed.path.startswith("/stalker_play") else abs_u)
+                            rewritten.append(f"/?url={urllib.parse.quote(abs_u, safe='')}" if parsed.path.startswith("/stalker_play") else abs_u)
                     if rewritten is not None:
                         body = "\n".join(rewritten).encode("utf-8")
                 self.send_response(resp.status)
