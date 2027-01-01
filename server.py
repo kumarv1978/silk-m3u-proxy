@@ -62,12 +62,10 @@ def resolve_vod_target(cmd_val):
         if files and isinstance(files[0], dict):
             direct_u = (files[0].get("url") or "").strip()
             if direct_u:
-                for test_cmd in (direct_u, files[0].get("id"), f"/media/file_{files[0].get('id')}.mpg"):
-                    r_cl = stalker_req({"type": "vod", "action": "create_link", "cmd": str(test_cmd), "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"})
-                    print("TEST CREATE_LINK:", str(test_cmd)[:40], "->", r_cl)
-                    if isinstance(r_cl, dict) and r_cl.get("cmd"):
-                        direct_u = r_cl["cmd"].split(" ", 1)[-1].strip()
-                        break
+                fcmd = f"/media/file_{files[0].get('id')}.mpg"
+                r_cl = stalker_req({"type": "vod", "action": "create_link", "cmd": fcmd, "series": "", "forced_storage": "0", "disable_ad": "0", "JsHttpRequest": "1-xml"})
+                if isinstance(r_cl, dict) and r_cl.get("cmd"):
+                    direct_u = r_cl["cmd"].split(" ", 1)[-1].strip()
                 url = direct_u
             else:
                 fcmd = files[0].get("cmd") or f"/media/file_{files[0].get('id')}.mpg"
@@ -224,6 +222,7 @@ document.addEventListener('keydown', e => {
   const tag = active ? active.tagName : '';
   const inList = active && active.classList.contains('channel');
   const onVideo = active && active.id === 'video';
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
   const k = e.key;
   const kc = e.keyCode || e.which;
 
@@ -264,8 +263,6 @@ document.addEventListener('keydown', e => {
     return;
   }
 
-  // Allow normal typing inside text inputs and normal dropdown selection
-  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
 
   // D-Pad Right from sidebar moves focus to video player; D-Pad Left on video returns to active channel
   if (k === 'ArrowRight' && !onVideo) {
@@ -343,7 +340,7 @@ if (M3U_URL === '/stalker.m3u') {
     cats.forEach(c => sel.add(new Option(c.title, c.id)));
   }).catch(() => {});
 }
-  if (M3U_URL) loadFromUrl().then(() => { if (M3U_URL === '/stalker.m3u') fetch('/stalker_vod_cats').then(r => r.json()).then(cats => { const sel = document.getElementById('vod-filter'); if (sel.options.length <= 1) cats.forEach(c => sel.add(new Option(c.title, c.id))); }); });
+  if (M3U_URL) loadFromUrl().then(() => { if (M3U_URL.startsWith('/stalker')) fetch('/stalker_vod_cats').then(r => r.json()).then(cats => { const sel = document.getElementById('vod-filter'); if (sel.options.length <= 1) { cats.forEach(c => sel.add(new Option(c.title, c.id))); if (M3U_URL.includes('cat=105')) sel.value = '105'; } }); });
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 async function loadFromUrl() {
@@ -510,7 +507,7 @@ function waitForShaka() {
 waitForShaka();
 </script>
 </body>
-</html>""".replace("__M3U_URL__", "/stalker.m3u" if PORTAL else M3U_URL)
+</html>""".replace("__M3U_URL__", "/stalker_vod.m3u?cat=105" if PORTAL else M3U_URL)
 
 
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
@@ -560,12 +557,21 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         if parsed.path == "/stalker_vod.m3u" and PORTAL:
             cat = params.get("cat", ["*"])[0]
             items = []
-            for pg in range(1, 6):
-                res = stalker_req({"type": "vod", "action": "get_ordered_list", "category": cat, "p": str(pg), "JsHttpRequest": "1-xml"})
-                batch = res.get("data", []) if isinstance(res, dict) else []
+            pg = 1
+            while True:
+                res = stalker_req({"type": "vod", "action": "get_ordered_list", "category": cat, "genre": "*", "sortby": "added", "p": str(pg), "JsHttpRequest": "1-xml"})
+                if not isinstance(res, dict):
+                    break
+                batch = res.get("data", [])
                 if not batch:
                     break
                 items.extend(batch)
+                total = int(res.get("total_items", 0) or 0)
+                if total and len(items) >= total:
+                    break
+                pg += 1
+                if pg >= (20 if cat == "*" else 200):
+                    break
             m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="VOD",{x.get("name")}\n/stalker_play.m3u8?kind=vod&cmd={urllib.parse.quote(x.get("cmd") or ("/media/file_" + str(x.get("id")) + ".mpg"), safe="")}' for x in items]
             out_m3u = "\n".join(m3u).encode("utf-8")
             self.send_response(200)
