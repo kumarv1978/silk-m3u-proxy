@@ -1,3 +1,4 @@
+from ff_remux import start_ff
 import os
 import re
 import http.server
@@ -46,7 +47,7 @@ def stalker_req(params, auth=True):
             hdrs["Authorization"] = f"Bearer {TOKEN}"
             with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r2:
                 raw = r2.read().decode("utf-8", errors="replace").strip()
-        return json.loads(raw).get("js", {}) if raw and raw.startswith("{") else {}
+    return json.loads(raw).get("js", {}) if raw and raw.startswith("{") else {}
 
 import hashlib
 
@@ -155,7 +156,14 @@ function initApp() {
   player.addEventListener('error', async e => {
   const code = e.detail && e.detail.code;
   if ([3004, 3006, 3014, 3016].includes(code) && window.Hls && Hls.isSupported() && currentChUrl) {
-    setStatus('Switching to HLS.js decoder...');
+    if (!currentChUrl.includes('ff=1')) {
+    setStatus('Retrying via FFmpeg audio/fMP4 remux...');
+    const ffUrl = currentChUrl.startsWith('/') ? currentChUrl + (currentChUrl.includes('?') ? '&ff=1' : '?ff=1') : PROXY_URL + encodeURIComponent(currentChUrl) + '&ff=1';
+    currentChUrl = ffUrl;
+    await player.load(ffUrl);
+    return;
+  }
+  setStatus('Switching to HLS.js decoder...');
     try {
       await player.unload();
       if (hlsPlayer) { try { hlsPlayer.destroy(); } catch {} }
@@ -514,7 +522,11 @@ async function playChannel(ch, el) {
     const clearKeys = await resolveClearKeys(ch);
     if (Object.keys(clearKeys).length > 0) player.configure({ drm: { clearKeys } });
     try {
-  await player.load(ch.url);
+  const isHevc = /hevc|h265/i.test(ch.name);
+  const playUrl = isHevc ? (ch.url.startsWith('/') ? ch.url + (ch.url.includes('?') ? '&ff=1' : '?ff=1') : PROXY_URL + encodeURIComponent(ch.url) + '&ff=1') : ch.url;
+  currentChUrl = playUrl;
+  if (isHevc) setStatus('Transcoding HEVC/AC-3 via FFmpeg: ' + ch.name);
+  await player.load(playUrl);
 } catch (shakaErr) {
   if (false && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
     await player.unload();
@@ -580,20 +592,29 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         params = urllib.parse.parse_qs(parsed.query)
         target = params.get("url", [None])[0]
         extra_hdrs = params.get("headers", [None])[0]
+        if parsed.path.startswith("/_ff_out/"):
+            fp = parsed.path.lstrip("/")
+            if os.path.isfile(fp):
+                data = open(fp, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-mpegurl" if fp.endswith(".m3u8") else "video/mp4")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                if self.command != "HEAD": self.wfile.write(data)
+                return
+
         if parsed.path == "/stalker.m3u" and PORTAL:
-            raw_g = stalker_req({"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"})
-            g_list = raw_g if isinstance(raw_g, list) else raw_g.get("data", [])
-            gmap = {str(g.get("id")): g.get("title", "General") for g in g_list if isinstance(g, dict)}
+            raw_g = stalker_req({"type": "itv", "action": "get_genres", "JsHttpRequest": "1-xml"}); gmap = {str(g.get("id")): g.get("title", "General") for g in (raw_g if isinstance(raw_g, list) else raw_g.get("data", [])) if isinstance(g, dict)}
             chans = stalker_req({"type": "itv", "action": "get_all_channels", "JsHttpRequest": "1-xml"}).get("data", [])
-            host = self.headers.get("Host", "localhost:8080")
-            m3u = ["#EXTM3U"] + [f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans]
+            out_m3u = ("#EXTM3U\n" + "\n".join(f'#EXTINF:-1 group-title="{gmap.get(str(c.get("tv_genre_id")), "General")}",{c.get("name")}\n/stalker_play.m3u8?cmd={urllib.parse.quote(c.get("cmd", ""), safe="")}' for c in chans)).encode("utf-8")
             self.send_response(200)
-            out_m3u = "\n".join(m3u).encode("utf-8")
             self.send_header("Content-Type", "application/x-mpegurl")
             self.send_header("Content-Length", str(len(out_m3u)))
             self.end_headers()
             self.wfile.write(out_m3u)
             return
+
         if parsed.path == "/stalker_vod_cats" and PORTAL:
             raw_v = stalker_req({"type": "vod", "action": "get_categories", "JsHttpRequest": "1-xml"})
             v_list = raw_v if isinstance(raw_v, list) else raw_v.get("data", [])
@@ -633,6 +654,20 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if parsed.path.startswith("/stalker_play") and PORTAL:
+            if params.get("ff", ["0"])[0] == "1":
+                m3u_p = start_ff("", key=params.get("cmd", [""])[0])
+                if m3u_p and os.path.isfile(m3u_p):
+                    txt = open(m3u_p, "r", encoding="utf-8").read()
+                    body = ("\n".join("/_ff_out/" + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-mpegurl")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    if self.command != "HEAD":
+                        self.wfile.write(body)
+                    return
             cmd_val = params.get("cmd", [""])[0]
             if params.get("kind", ["itv"])[0] == "vod":
                 target = resolve_vod_target(cmd_val)
@@ -660,6 +695,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         if is_stalker:
             req_hdrs.update({"User-Agent": "Mozilla/5.0 (QtEmbedded; U; Linux; C) MAG200 stbapp ver: 2 rev: 250 Safari/533.3", "X-User-Agent": "Model: MAG250; Link: WiFi", "Referer": PORTAL.rstrip("/") + "/", "Cookie": f"mac={urllib.parse.quote(MAC)}; stb_lang=en; timezone=Asia%2FKolkata"})
         print("STREAM TARGET:", repr(target))
+        if params.get("ff", ["0"])[0] == "1" and target:
+            m3u_path = start_ff(target, key=params.get("cmd", [target])[0])
+            if m3u_path and os.path.isfile(m3u_path):
+                txt = open(m3u_path, "r", encoding="utf-8").read()
+                txt = "\n".join("/_ff_out/" + ln.strip() if ln.strip() and not ln.strip().startswith("#") else ln for ln in txt.splitlines())
+                body = txt.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-mpegurl")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                return
+
+
         req = urllib.request.Request(target, headers=req_hdrs)
 
         if extra_hdrs:
