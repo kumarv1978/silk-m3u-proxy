@@ -1,6 +1,57 @@
 import threading
 LOGIN_LOCK = threading.Lock()
-from ff_remux import start_ff
+import shutil, subprocess, time
+FF_PROC, FF_OUT, FF_KEY, FF_SEEN = None, "_ff_out", "", 0.0
+
+def stop_ff():
+    global FF_PROC, FF_KEY
+    FF_KEY = ""
+    if FF_PROC:
+        try: FF_PROC.kill()
+        except Exception: pass
+        FF_PROC = None
+    shutil.rmtree(FF_OUT, True)
+
+def touch_ff():
+    global FF_SEEN
+    FF_SEEN = time.time()
+
+def _ff_watchdog():
+    while True:
+        time.sleep(2)
+        if FF_PROC and FF_PROC.poll() is None and FF_SEEN and (time.time() - FF_SEEN > 10):
+            stop_ff()
+
+threading.Thread(target=_ff_watchdog, daemon=True).start()
+
+def start_ff(src_url, key=""):
+    global FF_PROC, FF_KEY
+    touch_ff()
+    if FF_PROC and FF_PROC.poll() is None and key and key == FF_KEY:
+        for _ in range(60):
+            if os.path.exists(f"{FF_OUT}/live.m3u8") and os.path.exists(f"{FF_OUT}/live0.ts"):
+                touch_ff()
+                return f"{FF_OUT}/live.m3u8"
+            time.sleep(0.25)
+    if not src_url:
+        return None
+    stop_ff()
+    FF_KEY = key
+    os.makedirs(FF_OUT, exist_ok=True)
+    FF_PROC = subprocess.Popen([
+        "ffmpeg", "-y", "-i", src_url,
+        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+        "-pix_fmt", "yuv420p", "-vf", "scale=-2:480,fps=25",
+        "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+        "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+        "-hls_flags", "delete_segments", f"{FF_OUT}/live.m3u8"
+    ])
+    for _ in range(80):
+        if os.path.exists(f"{FF_OUT}/live.m3u8") and os.path.exists(f"{FF_OUT}/live0.ts"):
+            touch_ff()
+            return f"{FF_OUT}/live.m3u8"
+        time.sleep(0.25)
+
 import os
 import re
 import http.server
@@ -43,13 +94,13 @@ def stalker_req(params, auth=True):
     }
     if auth and TOKEN:
         hdrs["Authorization"] = f"Bearer {TOKEN}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=10) as r:
         raw = r.read().decode("utf-8", errors="replace").strip()
         if auth and "Authorization failed" in raw:
             TOKEN = ""
             stalker_login()
             hdrs["Authorization"] = f"Bearer {TOKEN}"
-            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r2:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=10) as r2:
                 raw = r2.read().decode("utf-8", errors="replace").strip()
     return json.loads(raw).get("js", {}) if raw and raw.startswith("{") else {}
 
@@ -531,7 +582,7 @@ async function playChannel(ch, el) {
   const isHevc = /hevc|h265/i.test(ch.name);
   const playUrl = isHevc ? (ch.url.startsWith('/') ? ch.url + (ch.url.includes('?') ? '&ff=1' : '?ff=1') : PROXY_URL + encodeURIComponent(ch.url) + '&ff=1') : ch.url;
   currentChUrl = playUrl;
-  if (isHevc) setStatus('Transcoding HEVC/AC-3 via FFmpeg: ' + ch.name);
+  if (isHevc) { setStatus('Transcoding HEVC/AC-3 via FFmpeg: ' + ch.name); } else { fetch('/ff_stop').catch(() => {}); }
   await player.load(playUrl);
 } catch (shakaErr) {
   if (false && window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
@@ -573,6 +624,7 @@ function waitForShaka() {
   if (typeof shaka !== 'undefined') initApp();
   else setTimeout(waitForShaka, 100);
 }
+window.addEventListener('beforeunload', () => navigator.sendBeacon('/ff_stop'));
 waitForShaka();
 </script>
 </body>
@@ -593,12 +645,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def do_POST(self):
+        self.do_GET()
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
         target = params.get("url", [None])[0]
         extra_hdrs = params.get("headers", [None])[0]
+        if parsed.path == "/ff_stop":
+            stop_ff()
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            return
+
         if parsed.path.startswith("/_ff_out/"):
+            touch_ff()
             fp = parsed.path.lstrip("/")
             if os.path.isfile(fp):
                 data = open(fp, "rb").read()
