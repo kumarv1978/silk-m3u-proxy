@@ -218,12 +218,12 @@ document.addEventListener('keydown', e => {
   }
   if (k === 'AudioVolumeUp' || kc === 175 || k === '+' || k === '=') {
     e.preventDefault();
-    videoEl.volume += 0.05;
+    videoEl.volume = Math.min(1, +(videoEl.volume + 0.05).toFixed(2));
     return;
   }
   if (k === 'AudioVolumeDown' || kc === 174 || k === '-' || k === '_') {
     e.preventDefault();
-    videoEl.volume -= 0.05;
+    videoEl.volume = Math.max(0, +(videoEl.volume - 0.05).toFixed(2));
     return;
   }
   if (k === 'MediaPlayPause' || kc === 179) {
@@ -260,10 +260,10 @@ document.addEventListener('keydown', e => {
   }
 
   // Standard Keyboard Shortcuts
-  if (k === 'n' || k === 'N' || k === 'PageDown') {
+  if (k === 'n' || k === 'N' ) {
     e.preventDefault();
     stepChannel(1);
-  } else if (k === 'p' || k === 'P' || k === 'PageUp') {
+  } else if (k === 'p' || k === 'P' ) {
     e.preventDefault();
     stepChannel(-1);
   } else if (k === 'PageDown' || kc === 34) {
